@@ -1,0 +1,6 @@
+export type { ApiResponse, Page, Id } from './api.js'
+export { BIZ_PREFIX } from './api.js'
+export type { DictSeed, DictSeedItem } from './dicts.js'
+export { DICTS } from './dicts.js'
+export type { PermissionDef, PermType, AppRoute } from './permissions.js'
+export { PERMISSIONS, APP_ROUTES, MENU_GROUPS } from './permissions.js'

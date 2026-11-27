@@ -1,0 +1,46 @@
+name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/yanglao_test
+      JWT_SECRET: ci-jwt-secret-please-change-32
+      JWT_REFRESH_SECRET: ci-refresh-secret-please-32
+      PORT: 4000
+      UPLOAD_DIR: uploads
+      CORS_ORIGIN: http://localhost:5173
+      ENABLE_SCHEDULER: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 8
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install
+      - run: pnpm --filter @yanglao/prisma create-db
+      - run: pnpm db:generate
+      - run: pnpm --filter @yanglao/prisma migrate:deploy
+      - run: pnpm db:seed
+      - run: pnpm -r typecheck
+      - run: pnpm -r lint
+      - run: pnpm -r test

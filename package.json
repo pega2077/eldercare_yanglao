@@ -1,0 +1,27 @@
+{
+  "name": "yanglao",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@8.12.1",
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@prisma/client": "6.19.0",
+    "eslint": "^9.28.0",
+    "prisma": "6.19.0",
+    "typescript-eslint": "^8.33.1"
+  },
+  "scripts": {
+    "dev": "pnpm -r --parallel --filter @yanglao/admin --filter @yanglao/admin-api dev",
+    "dev:admin": "pnpm --filter @yanglao/admin dev",
+    "dev:admin-api": "pnpm --filter @yanglao/admin-api dev",
+    "db:generate": "pnpm --filter @yanglao/prisma generate",
+    "db:migrate": "pnpm --filter @yanglao/prisma migrate",
+    "db:seed": "pnpm --filter @yanglao/prisma seed",
+    "db:create": "pnpm --filter @yanglao/prisma create-db",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint",
+    "test": "pnpm -r test"
+  }
+}

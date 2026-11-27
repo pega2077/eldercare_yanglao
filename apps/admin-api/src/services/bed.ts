@@ -1,0 +1,165 @@
+import { actor } from '../lib/context.js'
+import { ApiError, requireReason } from '../lib/errors.js'
+import { getDb, rethrow, transaction } from '../repositories/db.js'
+import { auditLog } from './audit.js'
+import { assertOrgWritable } from './access.js'
+
+const org = () => actor().orgId
+
+export async function listBuildings() {
+  return getDb().bedBuilding.findMany({ where: { orgId: org(), deleted: false }, orderBy: { sortNo: 'asc' } })
+}
+
+export async function createBuilding(input: { code: string; name: string; sortNo?: number }) {
+  await assertOrgWritable()
+  try {
+    const row = await getDb().bedBuilding.create({
+      data: { orgId: org(), code: input.code, name: input.name, sortNo: input.sortNo ?? 0, status: 'enabled', createdBy: actor().userId },
+    })
+    await auditLog({ module: 'bed', action: 'create', bizType: 'building', bizId: row.id, summary: row.name })
+    return row
+  } catch (error) {
+    rethrow(error)
+  }
+}
+
+export async function listFloors(buildingId?: string) {
+  return getDb().bedFloor.findMany({
+    where: { orgId: org(), deleted: false, ...(buildingId ? { buildingId: BigInt(buildingId) } : {}) },
+    orderBy: { sortNo: 'asc' },
+  })
+}
+
+export async function createFloor(input: { buildingId: string; code: string; name: string; sortNo?: number }) {
+  await assertOrgWritable()
+  try {
+    const row = await getDb().bedFloor.create({
+      data: {
+        orgId: org(),
+        buildingId: BigInt(input.buildingId),
+        code: input.code,
+        name: input.name,
+        sortNo: input.sortNo ?? 0,
+        status: 'enabled',
+        createdBy: actor().userId,
+      },
+    })
+    await auditLog({ module: 'bed', action: 'create', bizType: 'floor', bizId: row.id, summary: row.name })
+    return row
+  } catch (error) {
+    rethrow(error)
+  }
+}
+
+export async function listRoomTypes() {
+  return getDb().bedRoomType.findMany({ where: { orgId: org(), deleted: false }, orderBy: { id: 'asc' } })
+}
+
+export async function createRoomType(input: { name: string; bedCount?: number; areaSqm?: string; remark?: string }) {
+  await assertOrgWritable()
+  const row = await getDb().bedRoomType.create({
+    data: {
+      orgId: org(),
+      name: input.name,
+      bedCount: input.bedCount ?? 1,
+      areaSqm: input.areaSqm,
+      remark: input.remark,
+      status: 'enabled',
+      createdBy: actor().userId,
+    },
+  })
+  await auditLog({ module: 'bed', action: 'create', bizType: 'room-type', bizId: row.id, summary: row.name })
+  return row
+}
+
+export async function listRooms(floorId?: string) {
+  return getDb().bedRoom.findMany({
+    where: { orgId: org(), deleted: false, ...(floorId ? { floorId: BigInt(floorId) } : {}) },
+    orderBy: { roomNo: 'asc' },
+  })
+}
+
+export async function createRoom(input: { floorId: string; roomTypeId?: string; roomNo: string; orientation?: string }) {
+  await assertOrgWritable()
+  try {
+    const row = await getDb().bedRoom.create({
+      data: {
+        orgId: org(),
+        floorId: BigInt(input.floorId),
+        roomTypeId: input.roomTypeId ? BigInt(input.roomTypeId) : null,
+        roomNo: input.roomNo,
+        orientation: input.orientation,
+        status: 'enabled',
+        createdBy: actor().userId,
+      },
+    })
+    await auditLog({ module: 'bed', action: 'create', bizType: 'room', bizId: row.id, summary: row.roomNo })
+    return row
+  } catch (error) {
+    rethrow(error)
+  }
+}
+
+export async function listBeds(roomId?: string) {
+  return getDb().bedBed.findMany({
+    where: { orgId: org(), deleted: false, ...(roomId ? { roomId: BigInt(roomId) } : {}) },
+    orderBy: { bedNo: 'asc' },
+  })
+}
+
+export async function createBed(input: { roomId: string; bedNo: string }) {
+  await assertOrgWritable()
+  try {
+    const row = await getDb().bedBed.create({
+      data: { orgId: org(), roomId: BigInt(input.roomId), bedNo: input.bedNo, status: 'vacant', createdBy: actor().userId },
+    })
+    await getDb().bedStatusLog.create({
+      data: { orgId: org(), bedId: row.id, fromStatus: null, toStatus: 'vacant', reason: '建床', operatorId: actor().userId },
+    })
+    await auditLog({ module: 'bed', action: 'create', bizType: 'bed', bizId: row.id, summary: row.bedNo })
+    return row
+  } catch (error) {
+    rethrow(error)
+  }
+}
+
+export async function changeBedStatus(id: bigint, input: { version: number; status: string; reason?: string }) {
+  const bed = await getDb().bedBed.findFirst({ where: { id, orgId: org(), deleted: false } })
+  if (!bed) throw new ApiError(404, '床位不存在')
+  if (input.status === 'disabled') {
+    requireReason(input.reason, '停用床位必须填写原因')
+    if (bed.status === 'occupied') throw new ApiError(400, '占用中的床位不能停用')
+  }
+  if (input.status === 'vacant' && bed.status !== 'to_clean' && bed.status !== 'disabled' && bed.status !== 'reserved') {
+    throw new ApiError(400, '当前状态不能直接改为空闲')
+  }
+  await transaction(async (db) => {
+    const result = await db.bedBed.updateMany({
+      where: { id, version: input.version, deleted: false },
+      data: {
+        status: input.status,
+        disableReason: input.status === 'disabled' ? input.reason : null,
+        elderId: input.status === 'occupied' ? bed.elderId : null,
+        updatedBy: actor().userId,
+        version: { increment: 1 },
+      },
+    })
+    if (result.count === 0) throw new ApiError(409, '数据已被他人修改，请刷新后重试')
+    await db.bedStatusLog.create({
+      data: {
+        orgId: org(),
+        bedId: id,
+        fromStatus: bed.status,
+        toStatus: input.status,
+        reason: input.reason,
+        operatorId: actor().userId,
+      },
+    })
+  })
+  await auditLog({ module: 'bed', action: 'status', bizType: 'bed', bizId: id, summary: input.status, reason: input.reason })
+  return getDb().bedBed.findFirst({ where: { id } })
+}
+
+export async function bedBoard() {
+  return getDb().vBedBoard.findMany({ where: { orgId: org() }, orderBy: [{ floorId: 'asc' }, { roomNo: 'asc' }, { bedNo: 'asc' }] })
+}

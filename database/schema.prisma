@@ -1,0 +1,2478 @@
+// 机构养老运营管理系统
+// 表结构来源：docs/设计/数据库设计.md
+// 物理表由 Prisma Migrate 生成。部分唯一索引见 partial-indexes.sql，视图见 views.sql。
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["views"]
+  output          = "../packages/prisma/generated"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- 集团与系统 ----------
+
+model OrgInstitution {
+  id          BigInt  @id @default(autoincrement())
+  parentId    BigInt? @map("parent_id")
+  orgType     String  @map("org_type") @db.VarChar(16)
+  code        String  @unique @db.VarChar(32)
+  name        String  @db.VarChar(100)
+  shortName   String? @map("short_name") @db.VarChar(50)
+  contactName String? @map("contact_name") @db.VarChar(50)
+  phone       String? @db.VarChar(30)
+  address     String? @db.VarChar(200)
+  status      String  @default("enabled") @db.VarChar(16)
+  sortNo      Int     @default(0) @map("sort_no")
+
+  parent   OrgInstitution?  @relation("OrgTree", fields: [parentId], references: [id])
+  children OrgInstitution[] @relation("OrgTree")
+  eldersAsGroup EldElder[]  @relation("ElderGroup")
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([parentId])
+  @@map("org_institution")
+}
+
+model SysUser {
+  id           BigInt    @id @default(autoincrement())
+  username     String    @unique @db.VarChar(64)
+  passwordHash String    @map("password_hash") @db.VarChar(200)
+  displayName  String    @map("display_name") @db.VarChar(50)
+  phone        String?   @db.VarChar(30)
+  email        String?   @db.VarChar(100)
+  employeeId   BigInt?   @map("employee_id")
+  defaultOrgId BigInt?   @map("default_org_id")
+  status       String    @default("enabled") @db.VarChar(16)
+  lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz(6)
+
+  userRoles SysUserRole[]
+  orgScopes SysUserOrgScope[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([employeeId])
+  @@index([defaultOrgId])
+  @@map("sys_user")
+}
+
+model SysRole {
+  id        BigInt  @id @default(autoincrement())
+  orgId     BigInt? @map("org_id")
+  code      String  @db.VarChar(64)
+  name      String  @db.VarChar(50)
+  dataScope String  @map("data_scope") @db.VarChar(16)
+  status    String  @default("enabled") @db.VarChar(16)
+  remark    String? @db.VarChar(200)
+
+  userRoles       SysUserRole[]
+  rolePermissions SysRolePermission[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("sys_role")
+}
+
+model SysPermission {
+  id       BigInt  @id @default(autoincrement())
+  parentId BigInt? @map("parent_id")
+  code     String  @unique @db.VarChar(80)
+  name     String  @db.VarChar(50)
+  permType String  @map("perm_type") @db.VarChar(16)
+  module   String  @db.VarChar(32)
+  sortNo   Int     @default(0) @map("sort_no")
+  status   String  @default("enabled") @db.VarChar(16)
+
+  parent          SysPermission?  @relation("PermTree", fields: [parentId], references: [id])
+  children        SysPermission[] @relation("PermTree")
+  rolePermissions SysRolePermission[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+
+  @@index([parentId])
+  @@map("sys_permission")
+}
+
+model SysUserRole {
+  id     BigInt @id @default(autoincrement())
+  userId BigInt @map("user_id")
+  roleId BigInt @map("role_id")
+  orgId  BigInt @map("org_id")
+
+  user SysUser @relation(fields: [userId], references: [id])
+  role SysRole @relation(fields: [roleId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([userId, roleId, orgId])
+  @@index([orgId])
+  @@map("sys_user_role")
+}
+
+model SysRolePermission {
+  id           BigInt @id @default(autoincrement())
+  roleId       BigInt @map("role_id")
+  permissionId BigInt @map("permission_id")
+
+  role       SysRole       @relation(fields: [roleId], references: [id])
+  permission SysPermission @relation(fields: [permissionId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([roleId, permissionId])
+  @@map("sys_role_permission")
+}
+
+model SysUserOrgScope {
+  id     BigInt @id @default(autoincrement())
+  userId BigInt @map("user_id")
+  orgId  BigInt @map("org_id")
+
+  user SysUser @relation(fields: [userId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([userId, orgId])
+  @@index([orgId])
+  @@map("sys_user_org_scope")
+}
+
+model SysDictType {
+  id     BigInt  @id @default(autoincrement())
+  orgId  BigInt? @map("org_id")
+  code   String  @db.VarChar(64)
+  name   String  @db.VarChar(50)
+  remark String? @db.VarChar(200)
+
+  items SysDictItem[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("sys_dict_type")
+}
+
+model SysDictItem {
+  id        BigInt  @id @default(autoincrement())
+  typeId    BigInt  @map("type_id")
+  orgId     BigInt? @map("org_id")
+  itemCode  String  @map("item_code") @db.VarChar(32)
+  itemLabel String  @map("item_label") @db.VarChar(50)
+  sortNo    Int     @default(0) @map("sort_no")
+  status    String  @default("enabled") @db.VarChar(16)
+
+  type SysDictType @relation(fields: [typeId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([typeId])
+  @@index([orgId])
+  @@map("sys_dict_item")
+}
+
+model SysOperationLog {
+  id        BigInt   @id @default(autoincrement())
+  orgId     BigInt?  @map("org_id")
+  userId    BigInt?  @map("user_id")
+  module    String   @db.VarChar(32)
+  action    String   @db.VarChar(32)
+  bizType   String?  @map("biz_type") @db.VarChar(32)
+  bizId     BigInt?  @map("biz_id")
+  summary   String?  @db.VarChar(500)
+  reason    String?  @db.VarChar(200)
+  ip        String?  @db.VarChar(64)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([orgId, createdAt])
+  @@index([bizType, bizId])
+  @@map("sys_operation_log")
+}
+
+model SysAttachment {
+  id       BigInt  @id @default(autoincrement())
+  orgId    BigInt  @map("org_id")
+  bizType  String  @map("biz_type") @db.VarChar(32)
+  bizId    BigInt  @map("biz_id")
+  fileName String  @map("file_name") @db.VarChar(200)
+  fileUrl  String  @map("file_url") @db.VarChar(500)
+  fileSize BigInt  @default(0) @map("file_size")
+  mimeType String? @map("mime_type") @db.VarChar(80)
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId, bizType, bizId])
+  @@map("sys_attachment")
+}
+
+model SysReminder {
+  id           BigInt   @id @default(autoincrement())
+  orgId        BigInt   @map("org_id")
+  remindType   String   @map("remind_type") @db.VarChar(32)
+  bizType      String   @map("biz_type") @db.VarChar(32)
+  bizId        BigInt   @map("biz_id")
+  title        String   @db.VarChar(100)
+  content      String?  @db.VarChar(500)
+  remindAt     DateTime @map("remind_at") @db.Timestamptz(6)
+  targetUserId BigInt?  @map("target_user_id")
+  status       String   @default("pending") @db.VarChar(16)
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId, status, remindAt])
+  @@map("sys_reminder")
+}
+
+// ---------- 人事 ----------
+
+model HrDepartment {
+  id       BigInt  @id @default(autoincrement())
+  orgId    BigInt  @map("org_id")
+  parentId BigInt? @map("parent_id")
+  code     String  @db.VarChar(32)
+  name     String  @db.VarChar(50)
+  status   String  @default("enabled") @db.VarChar(16)
+
+  parent   HrDepartment?  @relation("DeptTree", fields: [parentId], references: [id])
+  children HrDepartment[] @relation("DeptTree")
+  employees HrEmployee[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([orgId, code])
+  @@index([parentId])
+  @@map("hr_department")
+}
+
+model HrPosition {
+  id     BigInt  @id @default(autoincrement())
+  orgId  BigInt  @map("org_id")
+  code   String  @db.VarChar(32)
+  name   String  @db.VarChar(50)
+  duties String? @db.VarChar(500)
+  status String  @default("enabled") @db.VarChar(16)
+
+  employees HrEmployee[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([orgId, code])
+  @@map("hr_position")
+}
+
+model HrEmployee {
+  id            BigInt    @id @default(autoincrement())
+  orgId         BigInt    @map("org_id")
+  deptId        BigInt?   @map("dept_id")
+  positionId    BigInt?   @map("position_id")
+  empNo         String    @map("emp_no") @db.VarChar(32)
+  name          String    @db.VarChar(50)
+  gender        String?   @db.VarChar(16)
+  idCard        String?   @map("id_card") @db.VarChar(32)
+  phone         String?   @db.VarChar(30)
+  hireDate      DateTime? @map("hire_date") @db.Date
+  leaveDate     DateTime? @map("leave_date") @db.Date
+  qualification String?   @db.VarChar(200)
+  status        String    @default("active") @db.VarChar(16)
+  userId        BigInt?   @map("user_id")
+
+  department HrDepartment? @relation(fields: [deptId], references: [id])
+  position   HrPosition?   @relation(fields: [positionId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([orgId, empNo])
+  @@index([userId])
+  @@map("hr_employee")
+}
+
+// ---------- 接待 ----------
+
+model RcpConsultation {
+  id               BigInt    @id @default(autoincrement())
+  orgId            BigInt    @map("org_id")
+  consultNo        String    @map("consult_no") @db.VarChar(32)
+  consultAt        DateTime  @map("consult_at") @db.Timestamptz(6)
+  channel          String?   @db.VarChar(32)
+  consultantName   String    @map("consultant_name") @db.VarChar(50)
+  phone            String?   @db.VarChar(30)
+  relationToElder  String?   @map("relation_to_elder") @db.VarChar(32)
+  elderName        String?   @map("elder_name") @db.VarChar(50)
+  elderId          BigInt?   @map("elder_id")
+  intentRoomTypeId BigInt?   @map("intent_room_type_id")
+  expectedDate     DateTime? @map("expected_date") @db.Date
+  receptionistId   BigInt?   @map("receptionist_id")
+  result           String?   @db.VarChar(32)
+  nextContactAt    DateTime? @map("next_contact_at") @db.Timestamptz(6)
+  stopContact      Boolean   @default(false) @map("stop_contact")
+  remark           String?   @db.VarChar(500)
+
+  appointments RcpAppointment[]
+  reservations ChkReservation[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([orgId, consultNo])
+  @@index([elderId])
+  @@map("rcp_consultation")
+}
+
+model RcpVisit {
+  id              BigInt    @id @default(autoincrement())
+  orgId           BigInt    @map("org_id")
+  visitNo         String    @map("visit_no") @db.VarChar(32)
+  visitorName     String    @map("visitor_name") @db.VarChar(50)
+  phone           String?   @db.VarChar(30)
+  idCard          String?   @map("id_card") @db.VarChar(32)
+  elderId         BigInt?   @map("elder_id")
+  relationToElder String?   @map("relation_to_elder") @db.VarChar(32)
+  purpose         String?   @db.VarChar(200)
+  arriveAt        DateTime  @map("arrive_at") @db.Timestamptz(6)
+  leaveAt         DateTime? @map("leave_at") @db.Timestamptz(6)
+  companionCount  Int       @default(1) @map("companion_count")
+  receptionistId  BigInt?   @map("receptionist_id")
+  appointmentId   BigInt?   @map("appointment_id")
+  status          String    @default("arrived") @db.VarChar(16)
+
+  elder       EldElder?       @relation(fields: [elderId], references: [id])
+  appointment RcpAppointment? @relation(fields: [appointmentId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([orgId, visitNo])
+  @@map("rcp_visit")
+}
+
+model RcpAppointment {
+  id          BigInt   @id @default(autoincrement())
+  orgId       BigInt   @map("org_id")
+  apptNo      String   @map("appt_no") @db.VarChar(32)
+  apptType    String   @map("appt_type") @db.VarChar(16)
+  visitorName String   @map("visitor_name") @db.VarChar(50)
+  phone       String?  @db.VarChar(30)
+  elderId     BigInt?  @map("elder_id")
+  apptDate    DateTime @map("appt_date") @db.Date
+  timeSlot    String?  @map("time_slot") @db.VarChar(32)
+  peopleCount Int      @default(1) @map("people_count")
+  status      String   @default("pending") @db.VarChar(16)
+  consultId   BigInt?  @map("consult_id")
+  remark      String?  @db.VarChar(500)
+
+  consultation RcpConsultation? @relation(fields: [consultId], references: [id])
+  visits       RcpVisit[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([orgId, apptNo])
+  @@index([elderId])
+  @@map("rcp_appointment")
+}
+
+// ---------- 档案 ----------
+
+model EldElder {
+  id                    BigInt   @id @default(autoincrement())
+  orgId                 BigInt   @map("org_id")
+  groupId               BigInt   @map("group_id")
+  archiveNo             String   @map("archive_no") @db.VarChar(32)
+  name                  String   @db.VarChar(50)
+  gender                String?  @db.VarChar(16)
+  birthDate             DateTime? @map("birth_date") @db.Date
+  idCard                String?  @map("id_card") @db.VarChar(32)
+  nation                String?  @db.VarChar(32)
+  maritalStatus         String?  @map("marital_status") @db.VarChar(16)
+  address               String?  @db.VarChar(200)
+  phone                 String?  @db.VarChar(30)
+  photoUrl              String?  @map("photo_url") @db.VarChar(500)
+  careLevelId           BigInt?  @map("care_level_id")
+  allergy               String?  @db.VarChar(500)
+  bloodType             String?  @map("blood_type") @db.VarChar(8)
+  status                String   @default("prospect") @db.VarChar(16)
+  missingContactReason  String?  @map("missing_contact_reason") @db.VarChar(200)
+  remark                String?  @db.VarChar(500)
+
+  group          OrgInstitution @relation("ElderGroup", fields: [groupId], references: [id])
+  careLevel      CareLevel?     @relation(fields: [careLevelId], references: [id])
+  contacts       EldContact[]
+  medicalRecords EldMedicalRecord[]
+  prescriptions  EldPrescription[]
+  lifeEvents     EldLifeEvent[]
+  examRecords    EldExamRecord[]
+  visits         RcpVisit[]
+  reservations   ChkReservation[]
+  assessments    ChkAssessment[]
+  admissions     ChkAdmission[]
+  beds           BedBed[]
+  assignments    CareAssignment[]
+  plans          CarePlan[]
+  tasks          CareTask[]
+  careRecords    CareRecord[]
+  serviceRecords CareServiceRecord[]
+  ownDrugs       MedOwnDrug[]
+  medOrders      MedOrder[]
+  feeAccounts    FeeAccount[]
+  dietPlans      DietElderPlan[]
+  taboos         DietTaboo[]
+  mealOrders     DietMealOrder[]
+  deliveries     DietDelivery[]
+  aeEvents       AeEvent[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([groupId, archiveNo])
+  @@index([orgId])
+  @@index([name])
+  @@index([careLevelId])
+  @@map("eld_elder")
+}
+
+model EldContact {
+  id          BigInt  @id @default(autoincrement())
+  orgId       BigInt  @map("org_id")
+  elderId     BigInt  @map("elder_id")
+  name        String  @db.VarChar(50)
+  relation    String? @db.VarChar(32)
+  phone       String? @db.VarChar(30)
+  address     String? @db.VarChar(200)
+  isEmergency Boolean @default(false) @map("is_emergency")
+  isGuardian  Boolean @default(false) @map("is_guardian")
+  sortNo      Int     @default(0) @map("sort_no")
+
+  elder EldElder @relation(fields: [elderId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@index([elderId])
+  @@map("eld_contact")
+}
+
+model EldMedicalRecord {
+  id         BigInt   @id @default(autoincrement())
+  orgId      BigInt   @map("org_id")
+  elderId    BigInt   @map("elder_id")
+  recordDate DateTime @map("record_date") @db.Date
+  hospital   String?  @db.VarChar(100)
+  diagnosis  String?  @db.VarChar(200)
+  doctorName String?  @map("doctor_name") @db.VarChar(50)
+  content    String?  @db.Text
+
+  elder EldElder @relation(fields: [elderId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("eld_medical_record")
+}
+
+model EldPrescription {
+  id         BigInt    @id @default(autoincrement())
+  orgId      BigInt    @map("org_id")
+  elderId    BigInt    @map("elder_id")
+  rxNo       String    @map("rx_no") @db.VarChar(32)
+  rxDate     DateTime  @map("rx_date") @db.Date
+  hospital   String?   @db.VarChar(100)
+  doctorName String?   @map("doctor_name") @db.VarChar(50)
+  validFrom  DateTime? @map("valid_from") @db.Date
+  validTo    DateTime? @map("valid_to") @db.Date
+  status     String    @default("active") @db.VarChar(16)
+
+  elder EldElder @relation(fields: [elderId], references: [id])
+  items EldPrescriptionItem[]
+  orders MedOrder[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("eld_prescription")
+}
+
+model EldPrescriptionItem {
+  id             BigInt  @id @default(autoincrement())
+  prescriptionId BigInt  @map("prescription_id")
+  drugName       String  @map("drug_name") @db.VarChar(100)
+  spec           String? @db.VarChar(50)
+  dosage         String? @db.VarChar(50)
+  frequency      String? @db.VarChar(50)
+  route          String? @db.VarChar(32)
+  days           Int?
+  remark         String? @db.VarChar(200)
+
+  prescription EldPrescription @relation(fields: [prescriptionId], references: [id])
+
+  @@map("eld_prescription_item")
+}
+
+model EldLifeEvent {
+  id         BigInt   @id @default(autoincrement())
+  orgId      BigInt   @map("org_id")
+  elderId    BigInt   @map("elder_id")
+  eventDate  DateTime @map("event_date") @db.Date
+  eventType  String   @map("event_type") @db.VarChar(32)
+  title      String   @db.VarChar(100)
+  content    String?  @db.Text
+  recorderId BigInt?  @map("recorder_id")
+
+  elder EldElder @relation(fields: [elderId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("eld_life_event")
+}
+
+model EldExamItem {
+  id       BigInt  @id @default(autoincrement())
+  orgId    BigInt  @map("org_id")
+  code     String  @db.VarChar(32)
+  name     String  @db.VarChar(50)
+  unit     String? @db.VarChar(16)
+  refRange String? @map("ref_range") @db.VarChar(50)
+  status   String  @default("enabled") @db.VarChar(16)
+
+  results EldExamResult[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([orgId, code])
+  @@map("eld_exam_item")
+}
+
+model EldExamRecord {
+  id         BigInt   @id @default(autoincrement())
+  orgId      BigInt   @map("org_id")
+  elderId    BigInt   @map("elder_id")
+  examDate   DateTime @map("exam_date") @db.Date
+  hospital   String?  @db.VarChar(100)
+  conclusion String?  @db.VarChar(500)
+  examiner   String?  @db.VarChar(50)
+
+  elder   EldElder @relation(fields: [elderId], references: [id])
+  results EldExamResult[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("eld_exam_record")
+}
+
+model EldExamResult {
+  id          BigInt  @id @default(autoincrement())
+  recordId    BigInt  @map("record_id")
+  examItemId  BigInt  @map("exam_item_id")
+  resultValue String? @map("result_value") @db.VarChar(50)
+  abnormal    Boolean @default(false)
+  remark      String? @db.VarChar(200)
+
+  record   EldExamRecord @relation(fields: [recordId], references: [id])
+  examItem EldExamItem   @relation(fields: [examItemId], references: [id])
+
+  @@map("eld_exam_result")
+}
+
+// ---------- 床位 ----------
+
+model BedBuilding {
+  id     BigInt @id @default(autoincrement())
+  orgId  BigInt @map("org_id")
+  code   String @db.VarChar(32)
+  name   String @db.VarChar(50)
+  sortNo Int    @default(0) @map("sort_no")
+  status String @default("enabled") @db.VarChar(16)
+
+  floors BedFloor[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([orgId, code])
+  @@map("bed_building")
+}
+
+model BedFloor {
+  id         BigInt @id @default(autoincrement())
+  orgId      BigInt @map("org_id")
+  buildingId BigInt @map("building_id")
+  code       String @db.VarChar(32)
+  name       String @db.VarChar(50)
+  sortNo     Int    @default(0) @map("sort_no")
+  status     String @default("enabled") @db.VarChar(16)
+
+  building  BedBuilding @relation(fields: [buildingId], references: [id])
+  rooms     BedRoom[]
+  schedules CareSchedule[]
+  deliveries DietDelivery[]
+  aeEvents  AeEvent[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([buildingId, code])
+  @@index([orgId])
+  @@map("bed_floor")
+}
+
+model BedRoomType {
+  id       BigInt   @id @default(autoincrement())
+  orgId    BigInt   @map("org_id")
+  name     String   @db.VarChar(50)
+  bedCount Int      @default(1) @map("bed_count")
+  areaSqm  Decimal? @map("area_sqm") @db.Decimal(8, 2)
+  remark   String?  @db.VarChar(200)
+  status   String   @default("enabled") @db.VarChar(16)
+
+  rooms        BedRoom[]
+  reservations ChkReservation[]
+  standards    FeeStandard[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("bed_room_type")
+}
+
+model BedRoom {
+  id         BigInt  @id @default(autoincrement())
+  orgId      BigInt  @map("org_id")
+  floorId    BigInt  @map("floor_id")
+  roomTypeId BigInt? @map("room_type_id")
+  roomNo     String  @map("room_no") @db.VarChar(32)
+  orientation String? @db.VarChar(16)
+  status     String  @default("enabled") @db.VarChar(16)
+
+  floor    BedFloor     @relation(fields: [floorId], references: [id])
+  roomType BedRoomType? @relation(fields: [roomTypeId], references: [id])
+  beds     BedBed[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([floorId, roomNo])
+  @@index([orgId])
+  @@map("bed_room")
+}
+
+model BedBed {
+  id            BigInt  @id @default(autoincrement())
+  orgId         BigInt  @map("org_id")
+  roomId        BigInt  @map("room_id")
+  bedNo         String  @map("bed_no") @db.VarChar(32)
+  status        String  @default("vacant") @db.VarChar(16)
+  elderId       BigInt? @map("elder_id")
+  disableReason String? @map("disable_reason") @db.VarChar(200)
+
+  room       BedRoom  @relation(fields: [roomId], references: [id])
+  elder      EldElder? @relation(fields: [elderId], references: [id])
+  statusLogs BedStatusLog[]
+  holds      ChkBedHold[]
+  admissions ChkAdmission[]
+  changesFrom ChkBedChange[] @relation("ChangeFromBed")
+  changesTo   ChkBedChange[] @relation("ChangeToBed")
+  tasks       CareTask[]
+  mealOrders  DietMealOrder[]
+  aeEvents    AeEvent[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([roomId, bedNo])
+  @@index([orgId, status])
+  @@map("bed_bed")
+}
+
+model BedStatusLog {
+  id         BigInt   @id @default(autoincrement())
+  orgId      BigInt   @map("org_id")
+  bedId      BigInt   @map("bed_id")
+  fromStatus String?  @map("from_status") @db.VarChar(16)
+  toStatus   String   @map("to_status") @db.VarChar(16)
+  reason     String?  @db.VarChar(200)
+  bizType    String?  @map("biz_type") @db.VarChar(32)
+  bizId      BigInt?  @map("biz_id")
+  operatorId BigInt?  @map("operator_id")
+  changedAt  DateTime @default(now()) @map("changed_at") @db.Timestamptz(6)
+
+  bed BedBed @relation(fields: [bedId], references: [id])
+
+  @@index([orgId, changedAt])
+  @@map("bed_status_log")
+}
+
+// ---------- 居住 ----------
+
+model ChkReservation {
+  id               BigInt    @id @default(autoincrement())
+  orgId            BigInt    @map("org_id")
+  reservationNo    String    @map("reservation_no") @db.VarChar(32)
+  elderId          BigInt?   @map("elder_id")
+  elderName        String?   @map("elder_name") @db.VarChar(50)
+  phone            String?   @db.VarChar(30)
+  contactName      String?   @map("contact_name") @db.VarChar(50)
+  intentRoomTypeId BigInt?   @map("intent_room_type_id")
+  expectedDate     DateTime? @map("expected_date") @db.Date
+  source           String?   @db.VarChar(32)
+  consultId        BigInt?   @map("consult_id")
+  priority         Int       @default(0)
+  status           String    @default("applied") @db.VarChar(16)
+  remark           String?   @db.VarChar(500)
+
+  elder        EldElder?        @relation(fields: [elderId], references: [id])
+  roomType     BedRoomType?     @relation(fields: [intentRoomTypeId], references: [id])
+  consultation RcpConsultation? @relation(fields: [consultId], references: [id])
+  assessments  ChkAssessment[]
+  queue        ChkWaitingQueue[]
+  holds        ChkBedHold[]
+  admissions   ChkAdmission[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([orgId, reservationNo])
+  @@map("chk_reservation")
+}
+
+model ChkAssessScale {
+  id        BigInt  @id @default(autoincrement())
+  orgId     BigInt? @map("org_id")
+  code      String  @db.VarChar(32)
+  name      String  @db.VarChar(100)
+  versionNo Int     @default(1) @map("version_no")
+  status    String  @default("enabled") @db.VarChar(16)
+
+  items       ChkAssessScaleItem[]
+  assessments ChkAssessment[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("chk_assess_scale")
+}
+
+model ChkAssessScaleItem {
+  id        BigInt @id @default(autoincrement())
+  scaleId   BigInt @map("scale_id")
+  itemNo    String @map("item_no") @db.VarChar(16)
+  title     String @db.VarChar(200)
+  options   Json?
+  scoreRule Json?  @map("score_rule")
+  sortNo    Int    @default(0) @map("sort_no")
+
+  scale ChkAssessScale @relation(fields: [scaleId], references: [id])
+
+  @@map("chk_assess_scale_item")
+}
+
+model ChkAssessment {
+  id                   BigInt    @id @default(autoincrement())
+  orgId                BigInt    @map("org_id")
+  reservationId        BigInt?   @map("reservation_id")
+  elderId              BigInt    @map("elder_id")
+  admissionId          BigInt?   @map("admission_id")
+  scaleId              BigInt    @map("scale_id")
+  assessorId           BigInt?   @map("assessor_id")
+  assessDate           DateTime  @map("assess_date") @db.Date
+  answers              Json?
+  totalScore           Decimal?  @map("total_score") @db.Decimal(8, 2)
+  resultLevel          String?   @map("result_level") @db.VarChar(32)
+  suggestedCareLevelId BigInt?   @map("suggested_care_level_id")
+  nextAssessDate       DateTime? @map("next_assess_date") @db.Date
+  status               String    @default("draft") @db.VarChar(16)
+
+  reservation        ChkReservation? @relation(fields: [reservationId], references: [id])
+  elder              EldElder        @relation(fields: [elderId], references: [id])
+  admission          ChkAdmission?   @relation(fields: [admissionId], references: [id])
+  scale              ChkAssessScale  @relation(fields: [scaleId], references: [id])
+  suggestedCareLevel CareLevel?      @relation(fields: [suggestedCareLevelId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("chk_assessment")
+}
+
+model ChkWaitingQueue {
+  id            BigInt    @id @default(autoincrement())
+  orgId         BigInt    @map("org_id")
+  reservationId BigInt    @map("reservation_id")
+  queueNo       Int       @map("queue_no")
+  priority      Int       @default(0)
+  queuedAt      DateTime  @default(now()) @map("queued_at") @db.Timestamptz(6)
+  inviteUntil   DateTime? @map("invite_until") @db.Timestamptz(6)
+  status        String    @default("queued") @db.VarChar(16)
+
+  reservation ChkReservation @relation(fields: [reservationId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId, status])
+  @@map("chk_waiting_queue")
+}
+
+model ChkBedHold {
+  id            BigInt   @id @default(autoincrement())
+  orgId         BigInt   @map("org_id")
+  reservationId BigInt   @map("reservation_id")
+  bedId         BigInt   @map("bed_id")
+  holdFrom      DateTime @map("hold_from") @db.Timestamptz(6)
+  holdUntil     DateTime @map("hold_until") @db.Timestamptz(6)
+  status        String   @default("holding") @db.VarChar(16)
+
+  reservation ChkReservation @relation(fields: [reservationId], references: [id])
+  bed         BedBed         @relation(fields: [bedId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("chk_bed_hold")
+}
+
+model ChkAdmission {
+  id                     BigInt   @id @default(autoincrement())
+  orgId                  BigInt   @map("org_id")
+  admissionNo            String   @map("admission_no") @db.VarChar(32)
+  elderId                BigInt   @map("elder_id")
+  reservationId          BigInt?  @map("reservation_id")
+  bedId                  BigInt   @map("bed_id")
+  careLevelId            BigInt?  @map("care_level_id")
+  admitDate              DateTime @map("admit_date") @db.Date
+  status                 String   @default("pending") @db.VarChar(16)
+  missingContactReason   String?  @map("missing_contact_reason") @db.VarChar(200)
+
+  elder       EldElder        @relation(fields: [elderId], references: [id])
+  reservation ChkReservation? @relation(fields: [reservationId], references: [id])
+  bed         BedBed          @relation(fields: [bedId], references: [id])
+  careLevel   CareLevel?      @relation(fields: [careLevelId], references: [id])
+  assessments ChkAssessment[]
+  bedChanges  ChkBedChange[]
+  discharge   ChkDischarge?
+  contracts   ChkContract[]
+  plans       CarePlan[]
+  tasks       CareTask[]
+  leaves      CareLeave[]
+  careChanges CareChange[]
+  serviceRecords CareServiceRecord[]
+  ownDrugs    MedOwnDrug[]
+  medOrders   MedOrder[]
+  feePlans    FeeElderPlan[]
+  account     FeeAccount?
+  deposit     FeeDeposit?
+  bills       FeeBill[]
+  payments    FeePayment[]
+  refunds     FeeRefund[]
+  settlement  FeeSettlement?
+  notices     FeeNotice[]
+  dietPlans   DietElderPlan[]
+  mealOrders  DietMealOrder[]
+  aeEvents    AeEvent[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([orgId, admissionNo])
+  @@index([status])
+  @@map("chk_admission")
+}
+
+model ChkBedChange {
+  id         BigInt   @id @default(autoincrement())
+  orgId      BigInt   @map("org_id")
+  admissionId BigInt  @map("admission_id")
+  fromBedId  BigInt   @map("from_bed_id")
+  toBedId    BigInt   @map("to_bed_id")
+  changeDate DateTime @map("change_date") @db.Date
+  reason     String?  @db.VarChar(200)
+  operatorId BigInt?  @map("operator_id")
+
+  admission ChkAdmission @relation(fields: [admissionId], references: [id])
+  fromBed   BedBed       @relation("ChangeFromBed", fields: [fromBedId], references: [id])
+  toBed     BedBed       @relation("ChangeToBed", fields: [toBedId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("chk_bed_change")
+}
+
+model ChkDischarge {
+  id            BigInt   @id @default(autoincrement())
+  orgId         BigInt   @map("org_id")
+  admissionId   BigInt   @unique @map("admission_id")
+  dischargeDate DateTime @map("discharge_date") @db.Date
+  reason        String?  @db.VarChar(200)
+  checklist     Json?
+  status        String   @default("confirmed") @db.VarChar(16)
+  operatorId    BigInt?  @map("operator_id")
+
+  admission  ChkAdmission  @relation(fields: [admissionId], references: [id])
+  settlement FeeSettlement?
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("chk_discharge")
+}
+
+model ChkContract {
+  id          BigInt    @id @default(autoincrement())
+  orgId       BigInt    @map("org_id")
+  admissionId BigInt    @map("admission_id")
+  contractNo  String    @map("contract_no") @db.VarChar(32)
+  signDate    DateTime? @map("sign_date") @db.Date
+  startDate   DateTime  @map("start_date") @db.Date
+  endDate     DateTime? @map("end_date") @db.Date
+  signerName  String?   @map("signer_name") @db.VarChar(50)
+  careLevelId BigInt?   @map("care_level_id")
+  feeSnapshot Json?     @map("fee_snapshot")
+  status      String    @default("active") @db.VarChar(16)
+
+  admission ChkAdmission @relation(fields: [admissionId], references: [id])
+  careLevel CareLevel?   @relation(fields: [careLevelId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("chk_contract")
+}
+
+// ---------- 生活照护 ----------
+
+model CareLevel {
+  id          BigInt  @id @default(autoincrement())
+  orgId       BigInt  @map("org_id")
+  code        String  @db.VarChar(32)
+  name        String  @db.VarChar(50)
+  description String? @db.VarChar(200)
+  sortNo      Int     @default(0) @map("sort_no")
+  status      String  @default("enabled") @db.VarChar(16)
+
+  elders       EldElder[]
+  suggestions  ChkAssessment[]
+  admissions   ChkAdmission[]
+  contracts    ChkContract[]
+  plans        CarePlan[]
+  standards    FeeStandard[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([orgId, code])
+  @@map("care_level")
+}
+
+model CareItem {
+  id               BigInt  @id @default(autoincrement())
+  orgId            BigInt  @map("org_id")
+  code             String  @db.VarChar(32)
+  name             String  @db.VarChar(50)
+  category         String? @db.VarChar(32)
+  defaultFrequency String? @map("default_frequency") @db.VarChar(50)
+  chargeable       Boolean @default(false)
+  feeItemId        BigInt? @map("fee_item_id")
+  status           String  @default("enabled") @db.VarChar(16)
+
+  feeItem        FeeItem? @relation(fields: [feeItemId], references: [id])
+  planItems      CarePlanItem[]
+  serviceRecords CareServiceRecord[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([orgId, code])
+  @@map("care_item")
+}
+
+model CareShift {
+  id            BigInt  @id @default(autoincrement())
+  orgId         BigInt  @map("org_id")
+  name          String  @db.VarChar(50)
+  startTime     DateTime @map("start_time") @db.Time(6)
+  endTime       DateTime @map("end_time") @db.Time(6)
+  crossMidnight Boolean @default(false) @map("cross_midnight")
+  status        String  @default("enabled") @db.VarChar(16)
+
+  schedules      CareSchedule[]
+  tasks          CareTask[]
+  handoversFrom  CareHandover[] @relation("HandoverFromShift")
+  handoversTo    CareHandover[] @relation("HandoverToShift")
+  aeEvents       AeEvent[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("care_shift")
+}
+
+model CareSchedule {
+  id             BigInt   @id @default(autoincrement())
+  orgId          BigInt   @map("org_id")
+  scheduleDate   DateTime @map("schedule_date") @db.Date
+  shiftId        BigInt   @map("shift_id")
+  employeeId     BigInt   @map("employee_id")
+  floorId        BigInt?  @map("floor_id")
+  substituteFor  BigInt?  @map("substitute_for")
+  adjustReason   String?  @map("adjust_reason") @db.VarChar(200)
+  status         String   @default("published") @db.VarChar(16)
+
+  shift CareShift @relation(fields: [shiftId], references: [id])
+  floor BedFloor? @relation(fields: [floorId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId, scheduleDate])
+  @@index([employeeId])
+  @@map("care_schedule")
+}
+
+model CareAssignment {
+  id         BigInt    @id @default(autoincrement())
+  orgId      BigInt    @map("org_id")
+  elderId    BigInt    @map("elder_id")
+  employeeId BigInt    @map("employee_id")
+  startDate  DateTime  @map("start_date") @db.Date
+  endDate    DateTime? @map("end_date") @db.Date
+  assignRole String    @default("primary") @map("assign_role") @db.VarChar(16)
+  status     String    @default("active") @db.VarChar(16)
+
+  elder EldElder @relation(fields: [elderId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@index([employeeId])
+  @@map("care_assignment")
+}
+
+model CarePlan {
+  id            BigInt    @id @default(autoincrement())
+  orgId         BigInt    @map("org_id")
+  admissionId   BigInt    @map("admission_id")
+  elderId       BigInt    @map("elder_id")
+  versionNo     Int       @default(1) @map("version_no")
+  careLevelId   BigInt?   @map("care_level_id")
+  effectiveFrom DateTime  @map("effective_from") @db.Date
+  effectiveTo   DateTime? @map("effective_to") @db.Date
+  status        String    @default("active") @db.VarChar(16)
+
+  admission ChkAdmission @relation(fields: [admissionId], references: [id])
+  elder     EldElder     @relation(fields: [elderId], references: [id])
+  careLevel CareLevel?   @relation(fields: [careLevelId], references: [id])
+  items     CarePlanItem[]
+  tasks     CareTask[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("care_plan")
+}
+
+model CarePlanItem {
+  id           BigInt  @id @default(autoincrement())
+  planId       BigInt  @map("plan_id")
+  careItemId   BigInt  @map("care_item_id")
+  frequency    String? @db.VarChar(50)
+  timeSlot     String? @map("time_slot") @db.VarChar(32)
+  executorRole String? @map("executor_role") @db.VarChar(32)
+  requirement  String? @db.VarChar(500)
+
+  plan     CarePlan @relation(fields: [planId], references: [id])
+  careItem CareItem @relation(fields: [careItemId], references: [id])
+  tasks    CareTask[]
+
+  @@map("care_plan_item")
+}
+
+model CareTask {
+  id           BigInt    @id @default(autoincrement())
+  orgId        BigInt    @map("org_id")
+  planId       BigInt?   @map("plan_id")
+  planItemId   BigInt?   @map("plan_item_id")
+  admissionId  BigInt    @map("admission_id")
+  elderId      BigInt    @map("elder_id")
+  bedId        BigInt?   @map("bed_id")
+  scheduleDate DateTime  @map("schedule_date") @db.Date
+  shiftId      BigInt?   @map("shift_id")
+  assigneeId   BigInt?   @map("assignee_id")
+  dueTime      DateTime? @map("due_time") @db.Timestamptz(6)
+  status       String    @default("pending") @db.VarChar(16)
+  skipReason   String?   @map("skip_reason") @db.VarChar(200)
+
+  plan      CarePlan?     @relation(fields: [planId], references: [id])
+  planItem  CarePlanItem? @relation(fields: [planItemId], references: [id])
+  admission ChkAdmission  @relation(fields: [admissionId], references: [id])
+  elder     EldElder      @relation(fields: [elderId], references: [id])
+  bed       BedBed?       @relation(fields: [bedId], references: [id])
+  shift     CareShift?    @relation(fields: [shiftId], references: [id])
+  records   CareRecord[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId, scheduleDate, assigneeId])
+  @@index([status])
+  @@map("care_task")
+}
+
+model CareRecord {
+  id            BigInt    @id @default(autoincrement())
+  orgId         BigInt    @map("org_id")
+  taskId        BigInt    @map("task_id")
+  elderId       BigInt    @map("elder_id")
+  executorId    BigInt?   @map("executor_id")
+  executedAt    DateTime? @map("executed_at") @db.Timestamptz(6)
+  recordedAt    DateTime  @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  result        String    @db.VarChar(16)
+  remark        String?   @db.VarChar(500)
+  correctsId    BigInt?   @map("corrects_id")
+  correctReason String?   @map("correct_reason") @db.VarChar(200)
+
+  task     CareTask    @relation(fields: [taskId], references: [id])
+  elder    EldElder    @relation(fields: [elderId], references: [id])
+  corrects CareRecord? @relation("RecordCorrection", fields: [correctsId], references: [id])
+  correctedBy CareRecord[] @relation("RecordCorrection")
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("care_record")
+}
+
+model CareLeave {
+  id               BigInt    @id @default(autoincrement())
+  orgId            BigInt    @map("org_id")
+  admissionId      BigInt    @map("admission_id")
+  leaveType        String    @map("leave_type") @db.VarChar(32)
+  startAt          DateTime  @map("start_at") @db.Timestamptz(6)
+  expectedReturnAt DateTime? @map("expected_return_at") @db.Timestamptz(6)
+  actualReturnAt   DateTime? @map("actual_return_at") @db.Timestamptz(6)
+  keepBed          Boolean   @default(true) @map("keep_bed")
+  reason           String?   @db.VarChar(200)
+  status           String    @default("pending") @db.VarChar(16)
+  approverId       BigInt?   @map("approver_id")
+
+  admission ChkAdmission @relation(fields: [admissionId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("care_leave")
+}
+
+model CareChange {
+  id            BigInt   @id @default(autoincrement())
+  orgId         BigInt   @map("org_id")
+  admissionId   BigInt   @map("admission_id")
+  changeType    String   @map("change_type") @db.VarChar(16)
+  beforeData    Json?    @map("before_data")
+  afterData     Json?    @map("after_data")
+  effectiveDate DateTime @map("effective_date") @db.Date
+  reason        String?  @db.VarChar(200)
+  status        String   @default("draft") @db.VarChar(16)
+  approverId    BigInt?  @map("approver_id")
+
+  admission ChkAdmission @relation(fields: [admissionId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("care_change")
+}
+
+model CareServiceRecord {
+  id         BigInt   @id @default(autoincrement())
+  orgId      BigInt   @map("org_id")
+  admissionId BigInt  @map("admission_id")
+  elderId    BigInt   @map("elder_id")
+  careItemId BigInt   @map("care_item_id")
+  serviceAt  DateTime @map("service_at") @db.Timestamptz(6)
+  quantity   Decimal  @default(1) @db.Decimal(10, 2)
+  executorId BigInt?  @map("executor_id")
+  chargeable Boolean  @default(false)
+  billItemId BigInt?  @unique @map("bill_item_id")
+  remark     String?  @db.VarChar(200)
+
+  admission ChkAdmission @relation(fields: [admissionId], references: [id])
+  elder     EldElder     @relation(fields: [elderId], references: [id])
+  careItem  CareItem     @relation(fields: [careItemId], references: [id])
+  billItem  FeeBillItem? @relation(fields: [billItemId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("care_service_record")
+}
+
+model CareHandover {
+  id             BigInt    @id @default(autoincrement())
+  orgId          BigInt    @map("org_id")
+  shiftDate      DateTime  @map("shift_date") @db.Date
+  fromShiftId    BigInt    @map("from_shift_id")
+  toShiftId      BigInt    @map("to_shift_id")
+  fromEmployeeId BigInt    @map("from_employee_id")
+  toEmployeeId   BigInt?   @map("to_employee_id")
+  summary        String?   @db.VarChar(1000)
+  status         String    @default("draft") @db.VarChar(16)
+  confirmedAt    DateTime? @map("confirmed_at") @db.Timestamptz(6)
+
+  fromShift CareShift @relation("HandoverFromShift", fields: [fromShiftId], references: [id])
+  toShift   CareShift @relation("HandoverToShift", fields: [toShiftId], references: [id])
+  items     CareHandoverItem[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId, shiftDate])
+  @@map("care_handover")
+}
+
+model CareHandoverItem {
+  id         BigInt  @id @default(autoincrement())
+  handoverId BigInt  @map("handover_id")
+  itemType   String  @map("item_type") @db.VarChar(16)
+  bizId      BigInt? @map("biz_id")
+  content    String? @db.VarChar(500)
+  nextAction String? @map("next_action") @db.VarChar(200)
+  confirmed  Boolean @default(false)
+
+  handover CareHandover @relation(fields: [handoverId], references: [id])
+
+  @@map("care_handover_item")
+}
+
+// ---------- 医护 ----------
+
+model MedDrug {
+  id           BigInt  @id @default(autoincrement())
+  orgId        BigInt  @map("org_id")
+  code         String  @db.VarChar(32)
+  name         String  @db.VarChar(100)
+  spec         String? @db.VarChar(50)
+  unit         String  @db.VarChar(16)
+  manufacturer String? @db.VarChar(100)
+  drugType     String? @map("drug_type") @db.VarChar(32)
+  alertQty     Decimal @default(0) @map("alert_qty") @db.Decimal(12, 3)
+  status       String  @default("enabled") @db.VarChar(16)
+
+  stocks     MedStock[]
+  billItems  MedStockBillItem[]
+  orderItems MedOrderItem[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([orgId, code])
+  @@map("med_drug")
+}
+
+model MedWarehouse {
+  id        BigInt  @id @default(autoincrement())
+  orgId     BigInt  @map("org_id")
+  name      String  @db.VarChar(50)
+  whType    String  @map("wh_type") @db.VarChar(16)
+  managerId BigInt? @map("manager_id")
+  status    String  @default("enabled") @db.VarChar(16)
+
+  stocks    MedStock[]
+  billsFrom MedStockBill[] @relation("StockFromWh")
+  billsTo   MedStockBill[] @relation("StockToWh")
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("med_warehouse")
+}
+
+model MedStock {
+  id          BigInt    @id @default(autoincrement())
+  orgId       BigInt    @map("org_id")
+  warehouseId BigInt    @map("warehouse_id")
+  drugId      BigInt    @map("drug_id")
+  batchNo     String    @map("batch_no") @db.VarChar(32)
+  expireDate  DateTime  @map("expire_date") @db.Date
+  qty         Decimal   @default(0) @db.Decimal(12, 3)
+  unitCost    Decimal?  @map("unit_cost") @db.Decimal(12, 4)
+
+  warehouse MedWarehouse @relation(fields: [warehouseId], references: [id])
+  drug      MedDrug      @relation(fields: [drugId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([warehouseId, drugId, batchNo])
+  @@index([orgId, expireDate])
+  @@map("med_stock")
+}
+
+model MedStockBill {
+  id              BigInt   @id @default(autoincrement())
+  orgId           BigInt   @map("org_id")
+  billNo          String   @map("bill_no") @db.VarChar(32)
+  billType        String   @map("bill_type") @db.VarChar(16)
+  fromWarehouseId BigInt?  @map("from_warehouse_id")
+  toWarehouseId   BigInt?  @map("to_warehouse_id")
+  bizDate         DateTime @map("biz_date") @db.Date
+  status          String   @default("draft") @db.VarChar(16)
+  operatorId      BigInt?  @map("operator_id")
+  remark          String?  @db.VarChar(200)
+
+  fromWarehouse MedWarehouse? @relation("StockFromWh", fields: [fromWarehouseId], references: [id])
+  toWarehouse   MedWarehouse? @relation("StockToWh", fields: [toWarehouseId], references: [id])
+  items         MedStockBillItem[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([orgId, billNo])
+  @@map("med_stock_bill")
+}
+
+model MedStockBillItem {
+  id         BigInt    @id @default(autoincrement())
+  billId     BigInt    @map("bill_id")
+  drugId     BigInt    @map("drug_id")
+  batchNo    String    @map("batch_no") @db.VarChar(32)
+  expireDate DateTime? @map("expire_date") @db.Date
+  qty        Decimal   @db.Decimal(12, 3)
+  unitCost   Decimal?  @map("unit_cost") @db.Decimal(12, 4)
+
+  bill MedStockBill @relation(fields: [billId], references: [id])
+  drug MedDrug      @relation(fields: [drugId], references: [id])
+
+  @@map("med_stock_bill_item")
+}
+
+model MedOwnDrug {
+  id           BigInt    @id @default(autoincrement())
+  orgId        BigInt    @map("org_id")
+  elderId      BigInt    @map("elder_id")
+  admissionId  BigInt?   @map("admission_id")
+  drugName     String    @map("drug_name") @db.VarChar(100)
+  spec         String?   @db.VarChar(50)
+  batchNo      String?   @map("batch_no") @db.VarChar(32)
+  expireDate   DateTime? @map("expire_date") @db.Date
+  qtyRemain    Decimal   @default(0) @map("qty_remain") @db.Decimal(12, 3)
+  location     String?   @db.VarChar(50)
+  sourcePerson String?   @map("source_person") @db.VarChar(50)
+  receivedBy   BigInt?   @map("received_by")
+  receivedAt   DateTime? @map("received_at") @db.Timestamptz(6)
+  status       String    @default("active") @db.VarChar(16)
+
+  elder     EldElder      @relation(fields: [elderId], references: [id])
+  admission ChkAdmission? @relation(fields: [admissionId], references: [id])
+  txns      MedOwnDrugTxn[]
+  orderItems MedOrderItem[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("med_own_drug")
+}
+
+model MedOwnDrugTxn {
+  id         BigInt   @id @default(autoincrement())
+  ownDrugId  BigInt   @map("own_drug_id")
+  txnType    String   @map("txn_type") @db.VarChar(16)
+  qty        Decimal  @db.Decimal(12, 3)
+  operatorId BigInt?  @map("operator_id")
+  txnAt      DateTime @default(now()) @map("txn_at") @db.Timestamptz(6)
+  remark     String?  @db.VarChar(200)
+
+  ownDrug MedOwnDrug @relation(fields: [ownDrugId], references: [id])
+
+  @@map("med_own_drug_txn")
+}
+
+model MedOrder {
+  id             BigInt    @id @default(autoincrement())
+  orgId          BigInt    @map("org_id")
+  elderId        BigInt    @map("elder_id")
+  admissionId    BigInt?   @map("admission_id")
+  prescriptionId BigInt?   @map("prescription_id")
+  orderNo        String    @map("order_no") @db.VarChar(32)
+  startDate      DateTime  @map("start_date") @db.Date
+  endDate        DateTime? @map("end_date") @db.Date
+  status         String    @default("active") @db.VarChar(16)
+
+  elder        EldElder         @relation(fields: [elderId], references: [id])
+  admission    ChkAdmission?    @relation(fields: [admissionId], references: [id])
+  prescription EldPrescription? @relation(fields: [prescriptionId], references: [id])
+  items        MedOrderItem[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([orgId, orderNo])
+  @@map("med_order")
+}
+
+model MedOrderItem {
+  id         BigInt  @id @default(autoincrement())
+  orderId    BigInt  @map("order_id")
+  drugSource String  @map("drug_source") @db.VarChar(16)
+  drugId     BigInt? @map("drug_id")
+  ownDrugId  BigInt? @map("own_drug_id")
+  drugName   String  @map("drug_name") @db.VarChar(100)
+  spec       String? @db.VarChar(50)
+  dosage     String? @db.VarChar(50)
+  frequency  String? @db.VarChar(50)
+  route      String? @db.VarChar(32)
+  timePoints String? @map("time_points") @db.VarChar(100)
+  status     String  @default("active") @db.VarChar(16)
+
+  order     MedOrder      @relation(fields: [orderId], references: [id])
+  drug      MedDrug?      @relation(fields: [drugId], references: [id])
+  ownDrug   MedOwnDrug?   @relation(fields: [ownDrugId], references: [id])
+  dispenses MedDispense[]
+  reminder  MedReminderRule?
+
+  @@map("med_order_item")
+}
+
+model MedDispense {
+  id          BigInt    @id @default(autoincrement())
+  orgId       BigInt    @map("org_id")
+  orderItemId BigInt    @map("order_item_id")
+  planTime    DateTime? @map("plan_time") @db.Timestamptz(6)
+  actualTime  DateTime? @map("actual_time") @db.Timestamptz(6)
+  qty         Decimal   @default(0) @db.Decimal(12, 3)
+  dispenserId BigInt?   @map("dispenser_id")
+  result      String    @db.VarChar(16)
+  remark      String?   @db.VarChar(200)
+
+  orderItem MedOrderItem @relation(fields: [orderItemId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("med_dispense")
+}
+
+model MedReminderRule {
+  id              BigInt  @id @default(autoincrement())
+  orderItemId     BigInt  @unique @map("order_item_id")
+  remindTimes     String? @map("remind_times") @db.VarChar(100)
+  advanceMinutes  Int     @default(0) @map("advance_minutes")
+  enabled         Boolean @default(true)
+
+  orderItem MedOrderItem @relation(fields: [orderItemId], references: [id])
+
+  @@map("med_reminder_rule")
+}
+
+// ---------- 收费 ----------
+
+model FeeItem {
+  id          BigInt @id @default(autoincrement())
+  orgId       BigInt @map("org_id")
+  code        String @db.VarChar(32)
+  name        String @db.VarChar(50)
+  category    String @db.VarChar(16)
+  chargeCycle String @map("charge_cycle") @db.VarChar(16)
+  status      String @default("enabled") @db.VarChar(16)
+
+  careItems  CareItem[]
+  standards  FeeStandard[]
+  elderPlans FeeElderPlan[]
+  billItems  FeeBillItem[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([orgId, code])
+  @@map("fee_item")
+}
+
+model FeeStandard {
+  id           BigInt    @id @default(autoincrement())
+  orgId        BigInt    @map("org_id")
+  feeItemId    BigInt    @map("fee_item_id")
+  roomTypeId   BigInt?   @map("room_type_id")
+  careLevelId  BigInt?   @map("care_level_id")
+  price        Decimal   @db.Decimal(12, 2)
+  effectiveFrom DateTime @map("effective_from") @db.Date
+  effectiveTo  DateTime? @map("effective_to") @db.Date
+
+  feeItem   FeeItem      @relation(fields: [feeItemId], references: [id])
+  roomType  BedRoomType? @relation(fields: [roomTypeId], references: [id])
+  careLevel CareLevel?   @relation(fields: [careLevelId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("fee_standard")
+}
+
+model FeeElderPlan {
+  id          BigInt    @id @default(autoincrement())
+  orgId       BigInt    @map("org_id")
+  admissionId BigInt    @map("admission_id")
+  feeItemId   BigInt    @map("fee_item_id")
+  price       Decimal   @db.Decimal(12, 2)
+  chargeCycle String    @map("charge_cycle") @db.VarChar(16)
+  startDate   DateTime  @map("start_date") @db.Date
+  endDate     DateTime? @map("end_date") @db.Date
+  source      String?   @db.VarChar(32)
+
+  admission ChkAdmission @relation(fields: [admissionId], references: [id])
+  feeItem   FeeItem      @relation(fields: [feeItemId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("fee_elder_plan")
+}
+
+model FeeAccount {
+  id          BigInt  @id @default(autoincrement())
+  orgId       BigInt  @map("org_id")
+  elderId     BigInt  @map("elder_id")
+  admissionId BigInt  @unique @map("admission_id")
+  balance     Decimal @default(0) @db.Decimal(12, 2)
+
+  elder     EldElder     @relation(fields: [elderId], references: [id])
+  admission ChkAdmission @relation(fields: [admissionId], references: [id])
+  txns      FeeAccountTxn[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("fee_account")
+}
+
+model FeeAccountTxn {
+  id         BigInt   @id @default(autoincrement())
+  accountId  BigInt   @map("account_id")
+  txnType    String   @map("txn_type") @db.VarChar(32)
+  amount     Decimal  @db.Decimal(12, 2)
+  direction  String   @db.VarChar(8)
+  bizType    String?  @map("biz_type") @db.VarChar(32)
+  bizId      BigInt?  @map("biz_id")
+  txnAt      DateTime @default(now()) @map("txn_at") @db.Timestamptz(6)
+  operatorId BigInt?  @map("operator_id")
+  remark     String?  @db.VarChar(200)
+
+  account FeeAccount @relation(fields: [accountId], references: [id])
+
+  @@index([accountId, txnAt])
+  @@map("fee_account_txn")
+}
+
+model FeeDeposit {
+  id             BigInt  @id @default(autoincrement())
+  orgId          BigInt  @map("org_id")
+  admissionId    BigInt  @unique @map("admission_id")
+  amountRequired Decimal @default(0) @map("amount_required") @db.Decimal(12, 2)
+  amountBalance  Decimal @default(0) @map("amount_balance") @db.Decimal(12, 2)
+  status         String  @default("open") @db.VarChar(16)
+
+  admission ChkAdmission @relation(fields: [admissionId], references: [id])
+  txns      FeeDepositTxn[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("fee_deposit")
+}
+
+model FeeDepositTxn {
+  id         BigInt   @id @default(autoincrement())
+  depositId  BigInt   @map("deposit_id")
+  txnType    String   @map("txn_type") @db.VarChar(16)
+  amount     Decimal  @db.Decimal(12, 2)
+  txnAt      DateTime @default(now()) @map("txn_at") @db.Timestamptz(6)
+  operatorId BigInt?  @map("operator_id")
+  remark     String?  @db.VarChar(200)
+
+  deposit FeeDeposit @relation(fields: [depositId], references: [id])
+
+  @@map("fee_deposit_txn")
+}
+
+model FeeBill {
+  id          BigInt   @id @default(autoincrement())
+  orgId       BigInt   @map("org_id")
+  admissionId BigInt   @map("admission_id")
+  billNo      String   @map("bill_no") @db.VarChar(32)
+  period      String   @db.Char(7)
+  totalAmount Decimal  @default(0) @map("total_amount") @db.Decimal(12, 2)
+  paidAmount  Decimal  @default(0) @map("paid_amount") @db.Decimal(12, 2)
+  status      String   @default("draft") @db.VarChar(16)
+  dueDate     DateTime? @map("due_date") @db.Date
+
+  admission ChkAdmission @relation(fields: [admissionId], references: [id])
+  items     FeeBillItem[]
+  payments  FeePayment[]
+  notices   FeeNotice[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([orgId, billNo])
+  @@index([admissionId, period])
+  @@index([status])
+  @@map("fee_bill")
+}
+
+model FeeBillItem {
+  id           BigInt    @id @default(autoincrement())
+  billId       BigInt    @map("bill_id")
+  feeItemId    BigInt?   @map("fee_item_id")
+  sourceType   String?   @map("source_type") @db.VarChar(32)
+  sourceId     BigInt?   @map("source_id")
+  amount       Decimal   @db.Decimal(12, 2)
+  periodStart  DateTime? @map("period_start") @db.Date
+  periodEnd    DateTime? @map("period_end") @db.Date
+  remark       String?   @db.VarChar(200)
+  adjustsItemId BigInt?  @map("adjusts_item_id")
+
+  bill        FeeBill      @relation(fields: [billId], references: [id])
+  feeItem     FeeItem?     @relation(fields: [feeItemId], references: [id])
+  adjustsItem FeeBillItem? @relation("BillItemAdjust", fields: [adjustsItemId], references: [id])
+  adjustedBy  FeeBillItem[] @relation("BillItemAdjust")
+  serviceRecord CareServiceRecord?
+
+  @@map("fee_bill_item")
+}
+
+model FeePayment {
+  id          BigInt   @id @default(autoincrement())
+  orgId       BigInt   @map("org_id")
+  admissionId BigInt   @map("admission_id")
+  billId      BigInt?  @map("bill_id")
+  payNo       String   @map("pay_no") @db.VarChar(32)
+  amount      Decimal  @db.Decimal(12, 2)
+  payMethod   String   @map("pay_method") @db.VarChar(16)
+  payAt       DateTime @map("pay_at") @db.Timestamptz(6)
+  operatorId  BigInt?  @map("operator_id")
+  status      String   @default("confirmed") @db.VarChar(16)
+
+  admission ChkAdmission @relation(fields: [admissionId], references: [id])
+  bill      FeeBill?     @relation(fields: [billId], references: [id])
+  refunds   FeeRefund[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([orgId, payNo])
+  @@map("fee_payment")
+}
+
+model FeeRefund {
+  id          BigInt    @id @default(autoincrement())
+  orgId       BigInt    @map("org_id")
+  admissionId BigInt    @map("admission_id")
+  paymentId   BigInt?   @map("payment_id")
+  amount      Decimal   @db.Decimal(12, 2)
+  reason      String?   @db.VarChar(200)
+  refundAt    DateTime? @map("refund_at") @db.Timestamptz(6)
+  status      String    @default("confirmed") @db.VarChar(16)
+  operatorId  BigInt?   @map("operator_id")
+
+  admission ChkAdmission @relation(fields: [admissionId], references: [id])
+  payment   FeePayment?  @relation(fields: [paymentId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("fee_refund")
+}
+
+model FeeSettlement {
+  id             BigInt   @id @default(autoincrement())
+  orgId          BigInt   @map("org_id")
+  admissionId    BigInt   @unique @map("admission_id")
+  dischargeId    BigInt?  @unique @map("discharge_id")
+  settleDate     DateTime @map("settle_date") @db.Date
+  totalDue       Decimal  @default(0) @map("total_due") @db.Decimal(12, 2)
+  totalPaid      Decimal  @default(0) @map("total_paid") @db.Decimal(12, 2)
+  depositRefund  Decimal  @default(0) @map("deposit_refund") @db.Decimal(12, 2)
+  balanceDue     Decimal  @default(0) @map("balance_due") @db.Decimal(12, 2)
+  status         String   @default("open") @db.VarChar(16)
+
+  admission ChkAdmission  @relation(fields: [admissionId], references: [id])
+  discharge ChkDischarge? @relation(fields: [dischargeId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("fee_settlement")
+}
+
+model FeeNotice {
+  id          BigInt    @id @default(autoincrement())
+  orgId       BigInt    @map("org_id")
+  admissionId BigInt    @map("admission_id")
+  billId      BigInt?   @map("bill_id")
+  noticeNo    String    @map("notice_no") @db.VarChar(32)
+  amount      Decimal   @db.Decimal(12, 2)
+  dueDate     DateTime? @map("due_date") @db.Date
+  channel     String?   @db.VarChar(16)
+  sentAt      DateTime? @map("sent_at") @db.Timestamptz(6)
+  status      String    @default("draft") @db.VarChar(16)
+
+  admission ChkAdmission @relation(fields: [admissionId], references: [id])
+  bill      FeeBill?     @relation(fields: [billId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([orgId, noticeNo])
+  @@map("fee_notice")
+}
+
+// ---------- 膳食 ----------
+
+model DietDish {
+  id           BigInt  @id @default(autoincrement())
+  orgId        BigInt  @map("org_id")
+  name         String  @db.VarChar(50)
+  mealCategory String? @map("meal_category") @db.VarChar(16)
+  price        Decimal @default(0) @db.Decimal(12, 2)
+  status       String  @default("enabled") @db.VarChar(16)
+
+  nutrients DietNutrient[]
+  menuItems DietMenuItem[]
+  mealOrders DietMealOrder[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("diet_dish")
+}
+
+model DietNutrient {
+  id           BigInt  @id @default(autoincrement())
+  dishId       BigInt  @map("dish_id")
+  nutrientName String  @map("nutrient_name") @db.VarChar(32)
+  amount       Decimal @db.Decimal(10, 3)
+  unit         String  @db.VarChar(16)
+
+  dish DietDish @relation(fields: [dishId], references: [id])
+
+  @@map("diet_nutrient")
+}
+
+model DietMenu {
+  id       BigInt   @id @default(autoincrement())
+  orgId    BigInt   @map("org_id")
+  menuDate DateTime @map("menu_date") @db.Date
+  mealType String   @map("meal_type") @db.VarChar(16)
+  status   String   @default("draft") @db.VarChar(16)
+
+  items      DietMenuItem[]
+  mealOrders DietMealOrder[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([orgId, menuDate, mealType])
+  @@map("diet_menu")
+}
+
+model DietMenuItem {
+  id     BigInt @id @default(autoincrement())
+  menuId BigInt @map("menu_id")
+  dishId BigInt @map("dish_id")
+  sortNo Int    @default(0) @map("sort_no")
+
+  menu DietMenu @relation(fields: [menuId], references: [id])
+  dish DietDish @relation(fields: [dishId], references: [id])
+
+  @@map("diet_menu_item")
+}
+
+model DietElderPlan {
+  id          BigInt    @id @default(autoincrement())
+  orgId       BigInt    @map("org_id")
+  elderId     BigInt    @map("elder_id")
+  admissionId BigInt?   @map("admission_id")
+  dietType    String    @map("diet_type") @db.VarChar(32)
+  startDate   DateTime  @map("start_date") @db.Date
+  endDate     DateTime? @map("end_date") @db.Date
+  remark      String?   @db.VarChar(200)
+  status      String    @default("active") @db.VarChar(16)
+
+  elder     EldElder      @relation(fields: [elderId], references: [id])
+  admission ChkAdmission? @relation(fields: [admissionId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("diet_elder_plan")
+}
+
+model DietTaboo {
+  id        BigInt    @id @default(autoincrement())
+  orgId     BigInt    @map("org_id")
+  elderId   BigInt    @map("elder_id")
+  tabooType String    @map("taboo_type") @db.VarChar(32)
+  content   String    @db.VarChar(200)
+  severity  String?   @db.VarChar(16)
+  startDate DateTime? @map("start_date") @db.Date
+  endDate   DateTime? @map("end_date") @db.Date
+
+  elder EldElder @relation(fields: [elderId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("diet_taboo")
+}
+
+model DietMealOrder {
+  id          BigInt  @id @default(autoincrement())
+  orgId       BigInt  @map("org_id")
+  menuId      BigInt? @map("menu_id")
+  elderId     BigInt  @map("elder_id")
+  admissionId BigInt? @map("admission_id")
+  bedId       BigInt? @map("bed_id")
+  dishId      BigInt  @map("dish_id")
+  qty         Decimal @default(1) @db.Decimal(10, 2)
+  source      String? @db.VarChar(16)
+  status      String  @default("ordered") @db.VarChar(16)
+  needReview  Boolean @default(false) @map("need_review")
+
+  menu      DietMenu?     @relation(fields: [menuId], references: [id])
+  elder     EldElder      @relation(fields: [elderId], references: [id])
+  admission ChkAdmission? @relation(fields: [admissionId], references: [id])
+  bed       BedBed?       @relation(fields: [bedId], references: [id])
+  dish      DietDish      @relation(fields: [dishId], references: [id])
+  delivery  DietDelivery?
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("diet_meal_order")
+}
+
+model DietDelivery {
+  id           BigInt    @id @default(autoincrement())
+  orgId        BigInt    @map("org_id")
+  mealOrderId  BigInt    @unique @map("meal_order_id")
+  deliveryDate DateTime  @map("delivery_date") @db.Date
+  mealType     String    @map("meal_type") @db.VarChar(16)
+  floorId      BigInt?   @map("floor_id")
+  elderId      BigInt    @map("elder_id")
+  bedId        BigInt?   @map("bed_id")
+  status       String    @default("pending") @db.VarChar(16)
+  deliveredAt  DateTime? @map("delivered_at") @db.Timestamptz(6)
+  delivererId  BigInt?   @map("deliverer_id")
+  remark       String?   @db.VarChar(200)
+
+  mealOrder DietMealOrder @relation(fields: [mealOrderId], references: [id])
+  floor     BedFloor?     @relation(fields: [floorId], references: [id])
+  elder     EldElder      @relation(fields: [elderId], references: [id])
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId, deliveryDate, mealType])
+  @@map("diet_delivery")
+}
+
+// ---------- 不良事件 ----------
+
+model AeEventType {
+  id              BigInt  @id @default(autoincrement())
+  orgId           BigInt? @map("org_id")
+  code            String  @db.VarChar(32)
+  name            String  @db.VarChar(50)
+  defaultSeverity String? @map("default_severity") @db.VarChar(16)
+  status          String  @default("enabled") @db.VarChar(16)
+
+  events AeEvent[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@index([orgId])
+  @@map("ae_event_type")
+}
+
+model AeEvent {
+  id            BigInt    @id @default(autoincrement())
+  orgId         BigInt    @map("org_id")
+  eventNo       String    @map("event_no") @db.VarChar(32)
+  eventTypeId   BigInt    @map("event_type_id")
+  elderId       BigInt?   @map("elder_id")
+  admissionId   BigInt?   @map("admission_id")
+  bedId         BigInt?   @map("bed_id")
+  floorId       BigInt?   @map("floor_id")
+  shiftId       BigInt?   @map("shift_id")
+  occurAt       DateTime  @map("occur_at") @db.Timestamptz(6)
+  recordedAt    DateTime  @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  location      String?   @db.VarChar(100)
+  description   String    @db.Text
+  measuresTaken String?   @map("measures_taken") @db.Text
+  severity      String    @db.VarChar(16)
+  status        String    @default("reported") @db.VarChar(16)
+  reporterId    BigInt?   @map("reporter_id")
+  followerId    BigInt?   @map("follower_id")
+  closedAt      DateTime? @map("closed_at") @db.Timestamptz(6)
+  closeResult   String?   @map("close_result") @db.VarChar(500)
+  reopenReason  String?   @map("reopen_reason") @db.VarChar(200)
+
+  eventType AeEventType   @relation(fields: [eventTypeId], references: [id])
+  elder     EldElder?     @relation(fields: [elderId], references: [id])
+  admission ChkAdmission? @relation(fields: [admissionId], references: [id])
+  bed       BedBed?       @relation(fields: [bedId], references: [id])
+  floor     BedFloor?     @relation(fields: [floorId], references: [id])
+  shift     CareShift?    @relation(fields: [shiftId], references: [id])
+  follows   AeEventFollow[]
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([orgId, eventNo])
+  @@index([status])
+  @@map("ae_event")
+}
+
+model AeEventFollow {
+  id         BigInt   @id @default(autoincrement())
+  eventId    BigInt   @map("event_id")
+  followAt   DateTime @default(now()) @map("follow_at") @db.Timestamptz(6)
+  followerId BigInt?  @map("follower_id")
+  action     String   @db.VarChar(500)
+  result     String?  @db.VarChar(500)
+
+  event AeEvent @relation(fields: [eventId], references: [id])
+
+  @@map("ae_event_follow")
+}
+
+model AeEventAnalysis {
+  id          BigInt   @id @default(autoincrement())
+  orgId       BigInt   @map("org_id")
+  periodStart DateTime @map("period_start") @db.Date
+  periodEnd   DateTime @map("period_end") @db.Date
+  dimension   String   @db.VarChar(32)
+  snapshot    Json
+  createdBy   BigInt?  @map("created_by")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([orgId, dimension])
+  @@map("ae_event_analysis")
+}
+
+// ---------- 统计快照 ----------
+
+model RptDailySnapshot {
+  id                 BigInt  @id @default(autoincrement())
+  orgId              BigInt  @map("org_id")
+  statDate           DateTime @map("stat_date") @db.Date
+  bedEnabled         Int     @default(0) @map("bed_enabled")
+  bedOccupied        Int     @default(0) @map("bed_occupied")
+  bedReserved        Int     @default(0) @map("bed_reserved")
+  bedCleaning        Int     @default(0) @map("bed_cleaning")
+  inResidenceCount   Int     @default(0) @map("in_residence_count")
+  onLeaveCount       Int     @default(0) @map("on_leave_count")
+  admitCount         Int     @default(0) @map("admit_count")
+  dischargeCount     Int     @default(0) @map("discharge_count")
+  receivableAmount   Decimal @default(0) @map("receivable_amount") @db.Decimal(14, 2)
+  receivedAmount     Decimal @default(0) @map("received_amount") @db.Decimal(14, 2)
+  arrearsAmount      Decimal @default(0) @map("arrears_amount") @db.Decimal(14, 2)
+  depositBalance     Decimal @default(0) @map("deposit_balance") @db.Decimal(14, 2)
+
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deleted   Boolean  @default(false)
+  version   Int      @default(0)
+
+  @@unique([orgId, statDate])
+  @@map("rpt_daily_snapshot")
+}
+
+// 视图由 database/views.sql 创建。migrate 不生成这些对象。
+// 聚合视图的 row_id 为分组列的 md5，仅供 Prisma 标识行。
+
+view VBedBoard {
+  orgId        BigInt  @map("org_id")
+  buildingId   BigInt  @map("building_id")
+  buildingName String  @map("building_name")
+  floorId      BigInt  @map("floor_id")
+  floorName    String  @map("floor_name")
+  roomId       BigInt  @map("room_id")
+  roomNo       String  @map("room_no")
+  roomTypeName String? @map("room_type_name")
+  bedId        BigInt  @unique @map("bed_id")
+  bedNo        String  @map("bed_no")
+  status       String
+  elderId      BigInt? @map("elder_id")
+  archiveNo    String? @map("archive_no")
+  elderName    String? @map("elder_name")
+
+  @@map("v_bed_board")
+}
+
+view VDrugExpiry {
+  orgId         BigInt    @map("org_id")
+  stockId       BigInt    @unique @map("stock_id")
+  warehouseId   BigInt    @map("warehouse_id")
+  warehouseName String    @map("warehouse_name")
+  whType        String    @map("wh_type")
+  drugId        BigInt    @map("drug_id")
+  drugName      String    @map("drug_name")
+  batchNo       String    @map("batch_no")
+  expireDate    DateTime  @map("expire_date") @db.Date
+  qty           Decimal   @db.Decimal(12, 3)
+
+  @@map("v_drug_expiry")
+}
+
+view VDrugAlert {
+  orgId     BigInt  @map("org_id")
+  drugId    BigInt  @unique @map("drug_id")
+  drugName  String  @map("drug_name")
+  alertQty  Decimal @map("alert_qty") @db.Decimal(12, 3)
+  qtyOnHand Decimal @map("qty_on_hand") @db.Decimal(12, 3)
+
+  @@map("v_drug_alert")
+}
+
+view VRptElder {
+  rowId          String  @unique @map("row_id")
+  orgId          BigInt  @map("org_id")
+  careLevelId    BigInt? @map("care_level_id")
+  careLevelName  String? @map("care_level_name")
+  gender         String?
+  status         String
+  elderCount     BigInt  @map("elder_count")
+
+  @@map("v_rpt_elder")
+}
+
+view VRptEmployee {
+  rowId          String  @unique @map("row_id")
+  orgId          BigInt  @map("org_id")
+  deptId         BigInt? @map("dept_id")
+  deptName       String? @map("dept_name")
+  positionId     BigInt? @map("position_id")
+  positionName   String? @map("position_name")
+  status         String
+  employeeCount  BigInt  @map("employee_count")
+
+  @@map("v_rpt_employee")
+}
+
+view VRptFlow {
+  rowId     String    @unique @map("row_id")
+  orgId     BigInt    @map("org_id")
+  statDate  DateTime  @map("stat_date") @db.Date
+  flowType  String    @map("flow_type")
+  flowCount BigInt    @map("flow_count")
+
+  @@map("v_rpt_flow")
+}
+
+view VRptOccupancy {
+  orgId         BigInt   @unique @map("org_id")
+  bedEnabled    BigInt   @map("bed_enabled")
+  bedOccupied   BigInt   @map("bed_occupied")
+  bedReserved   BigInt   @map("bed_reserved")
+  bedCleaning   BigInt   @map("bed_cleaning")
+  occupancyRate Decimal? @map("occupancy_rate") @db.Decimal(10, 4)
+
+  @@map("v_rpt_occupancy")
+}
+
+view VRptReception {
+  rowId    String    @unique @map("row_id")
+  orgId    BigInt    @map("org_id")
+  statDate DateTime  @map("stat_date") @db.Date
+  kind     String
+  cnt      BigInt
+
+  @@map("v_rpt_reception")
+}
+
+view VRptIncome {
+  rowId    String    @unique @map("row_id")
+  orgId    BigInt    @map("org_id")
+  statDate DateTime  @map("stat_date") @db.Date
+  kind     String
+  amount   Decimal   @db.Decimal(14, 2)
+
+  @@map("v_rpt_income")
+}
+
+view VRptArrears {
+  orgId        BigInt    @map("org_id")
+  admissionId  BigInt    @map("admission_id")
+  billId       BigInt    @unique @map("bill_id")
+  period       String    @db.Char(7)
+  dueDate      DateTime? @map("due_date") @db.Date
+  unpaidAmount Decimal   @map("unpaid_amount") @db.Decimal(12, 2)
+  ageDays      Int?      @map("age_days")
+
+  @@map("v_rpt_arrears")
+}
+
+view VDietIntake {
+  rowId         String   @unique @map("row_id")
+  orgId         BigInt   @map("org_id")
+  elderId       BigInt   @map("elder_id")
+  deliveryDate  DateTime @map("delivery_date") @db.Date
+  nutrientName  String   @map("nutrient_name")
+  unit          String
+  intakeAmount  Decimal  @map("intake_amount") @db.Decimal(14, 3)
+
+  @@map("v_diet_intake")
+}

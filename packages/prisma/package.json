@@ -1,0 +1,38 @@
+{
+  "name": "@yanglao/prisma",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "prisma": {
+    "schema": "../../database/schema.prisma",
+    "seed": "tsx src/seed.ts"
+  },
+  "scripts": {
+    "generate": "prisma generate --schema ../../database/schema.prisma",
+    "migrate": "prisma migrate dev --schema ../../database/schema.prisma",
+    "migrate:deploy": "prisma migrate deploy --schema ../../database/schema.prisma",
+    "seed": "tsx src/seed.ts",
+    "create-db": "tsx src/create-db.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "echo \"no tests\""
+  },
+  "dependencies": {
+    "@prisma/client": "6.19.0",
+    "@yanglao/shared": "workspace:*",
+    "bcrypt": "^5.1.1",
+    "pg": "^8.16.0"
+  },
+  "devDependencies": {
+    "@types/bcrypt": "^5.0.2",
+    "@types/pg": "^8.15.2",
+    "eslint": "^9.28.0",
+    "prisma": "6.19.0",
+    "typescript-eslint": "^8.33.1",
+    "tsx": "^4.20.3",
+    "typescript": "^5.8.3"
+  }
+}
