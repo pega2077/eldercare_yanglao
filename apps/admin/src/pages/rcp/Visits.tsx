@@ -6,10 +6,19 @@ export function Visits() {
       title="来访登记"
       path="/api/rcp/visits"
       createPath="/api/rcp/visits"
+      editPath="/api/rcp/visits"
       queryKey="Visits"
       perm="rcp:visit:create"
-      columns={[{ title: "访客", dataIndex: "visitorName" }, { title: "到达时间", dataIndex: "arriveAt" }]}
-      fields={[{ name: "visitorName", label: "访客", required: true }, { name: "arriveAt", label: "到达时间", required: true }]}
+      viewCode="rcp:visit:view"
+      module="rcp"
+      serverPage
+      columns={[{ title: '单号', dataIndex: 'visitNo' }, { title: '来访人', dataIndex: 'visitorName' }, { title: '到达', dataIndex: 'arriveAt' }, { title: '离开', dataIndex: 'leaveAt' }]}
+      fields={[
+        { name: 'visitorName', label: '来访人', required: true, when: 'create' },
+        { name: 'arriveAt', label: '到达时间', required: true, when: 'create' },
+        { name: 'leaveAt', label: '离开时间' },
+        { name: 'purpose', label: '事由', when: 'create' },
+      ]}
     />
   )
 }

@@ -1,5 +1,5 @@
 import { actor } from '../lib/context.js'
-import { ApiError } from '../lib/errors.js'
+import { ApiError, requireReason } from '../lib/errors.js'
 import { getDb, rethrow, transaction } from '../repositories/db.js'
 import { auditLog } from './audit.js'
 import { clearPermissionCache, invalidateUserPermissions } from './access.js'
@@ -190,6 +190,13 @@ export async function setRolePermissions(id: bigint, permissionIds: string[]) {
 
 export async function listPermissions() {
   return getDb().sysPermission.findMany({ where: { deleted: false }, orderBy: { sortNo: 'asc' } })
+}
+
+export async function exportList(input: { module: string; reason: string; code: string }) {
+  const reason = requireReason(input.reason, '导出必须填写原因')
+  if (!actor().permissions.has(input.code)) throw new ApiError(403, '没有权限')
+  await auditLog({ module: input.module, action: 'export', bizType: 'list', summary: input.module, reason })
+  return true
 }
 
 export async function listLogs(query: { page: number; pageSize: number; module?: string; from?: string; to?: string }) {

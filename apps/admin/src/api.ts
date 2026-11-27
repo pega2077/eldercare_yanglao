@@ -11,6 +11,17 @@ http.interceptors.request.use((config) => {
   return config
 })
 
+http.interceptors.response.use(
+  (response) => response,
+  (error: unknown) => {
+    if (axios.isAxiosError<{ message?: string }>(error)) {
+      const message = error.response?.data?.message
+      if (message) return Promise.reject(new Error(message))
+    }
+    return Promise.reject(error instanceof Error ? error : new Error('请求失败'))
+  },
+)
+
 export async function apiGet<T>(url: string, params?: Record<string, unknown>): Promise<T> {
   const response = await http.get<ApiResponse<T>>(url, { params })
   if (response.data.code !== 0) throw new Error(response.data.message)

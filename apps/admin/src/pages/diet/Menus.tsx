@@ -1,15 +1,42 @@
-import { SimpleList } from '../../components/SimpleList'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Button, Form, Input, Select, Table, message } from 'antd'
+import { apiGet, apiSend } from '../../api'
+
+interface Dish { id: string; name: string; status: string }
+interface Menu { id: string; menuDate: string; mealType: string; status: string }
 
 export function Menus() {
+  const client = useQueryClient()
+  const dishes = useQuery({ queryKey: ['Dishes'], queryFn: () => apiGet<Dish[]>('/api/diet/dishes') })
+  const menus = useQuery({ queryKey: ['menus'], queryFn: () => apiGet<Menu[]>('/api/diet/menus') })
   return (
-    <SimpleList
-      title="配餐"
-      path="/api/diet/menus"
-      createPath="/api/diet/menus"
-      queryKey="Menus"
-      perm="diet:menu:edit"
-      columns={[{ title: "日期", dataIndex: "menuDate" }, { title: "餐次", dataIndex: "mealType" }]}
-      fields={[{ name: "menuDate", label: "日期", required: true }, { name: "mealType", label: "餐次", required: true }]}
-    />
+    <div>
+      <h2>配餐表</h2>
+      <Form layout="inline" style={{ marginBottom: 12 }} onFinish={async (values: { menuDate: string; mealType: string; dishIds: string[] }) => {
+        await apiSend('post', '/api/diet/menus', values)
+        message.success('已保存菜单')
+        await client.invalidateQueries({ queryKey: ['menus'] })
+      }}>
+        <Form.Item name="menuDate" rules={[{ required: true }]}><Input placeholder="日期" /></Form.Item>
+        <Form.Item name="mealType" rules={[{ required: true }]}>
+          <Select style={{ width: 100 }} placeholder="餐别" options={[{ value: 'breakfast', label: '早餐' }, { value: 'lunch', label: '午餐' }, { value: 'dinner', label: '晚餐' }]} />
+        </Form.Item>
+        <Form.Item name="dishIds" rules={[{ required: true }]}>
+          <Select mode="multiple" style={{ width: 280 }} placeholder="菜品" options={(dishes.data ?? []).filter((item) => item.status !== 'disabled').map((item) => ({ value: item.id, label: item.name }))} />
+        </Form.Item>
+        <Button type="primary" htmlType="submit">保存</Button>
+      </Form>
+      <Table
+        rowKey="id"
+        dataSource={menus.data ?? []}
+        pagination={{ pageSize: 20 }}
+        columns={[
+          { title: '日期', dataIndex: 'menuDate' },
+          { title: '餐别', dataIndex: 'mealType' },
+          { title: '状态', dataIndex: 'status' },
+          { title: '操作', render: (_value, row) => row.status !== 'published' ? <Button size="small" onClick={async () => { await apiSend('post', `/api/diet/menus/${row.id}/publish`); message.success('已发布'); await client.invalidateQueries({ queryKey: ['menus'] }) }}>发布</Button> : null },
+        ]}
+      />
+    </div>
   )
 }

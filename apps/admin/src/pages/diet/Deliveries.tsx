@@ -1,3 +1,4 @@
+import { apiSend } from '../../api'
 import { SimpleList } from '../../components/SimpleList'
 
 export function Deliveries() {
@@ -6,8 +7,15 @@ export function Deliveries() {
       title="送餐"
       path="/api/diet/deliveries"
       queryKey="Deliveries"
-      columns={[{ title: "日期", dataIndex: "deliveryDate" }, { title: "状态", dataIndex: "status" }]}
-      fields={[{ name: "deliveryDate", label: "日期", required: true }, { name: "status", label: "状态", required: true }]}
+      viewCode="diet:delivery:sign"
+      module="diet"
+      columns={[{ title: '老人', dataIndex: 'elderId' }, { title: '状态', dataIndex: 'status' }]}
+      fields={[]}
+      actions={['delivered', 'refused', 'undelivered'].map((status) => ({
+        label: status === 'delivered' ? '签收' : status === 'refused' ? '拒收' : '未送达',
+        perm: 'diet:delivery:sign',
+        run: (row: Record<string, unknown>) => apiSend('post', `/api/diet/deliveries/${String(row.id)}/sign`, { status }),
+      }))}
     />
   )
 }

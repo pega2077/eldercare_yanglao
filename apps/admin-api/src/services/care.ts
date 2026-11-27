@@ -179,10 +179,13 @@ export async function publishPlan(id: bigint) {
   const plan = await getDb().carePlan.findFirst({ where: { id, orgId: org(), deleted: false }, include: { items: true, admission: true } })
   if (!plan) throw new ApiError(404, '计划不存在')
   await transaction(async (db) => {
-    await db.careTask.updateMany({
+    const stale = await db.careTask.findMany({
       where: { planId: { not: id }, admissionId: plan.admissionId, status: 'pending', scheduleDate: { gte: plan.effectiveFrom }, records: { none: {} } },
-      data: { deleted: true },
+      select: { id: true },
     })
+    if (stale.length > 0) {
+      await db.careTask.updateMany({ where: { id: { in: stale.map((item) => item.id) } }, data: { deleted: true } })
+    }
     for (let offset = 0; offset < 7; offset += 1) {
       const day = addDays(plan.effectiveFrom, offset)
       if (plan.effectiveTo && day > plan.effectiveTo) break
@@ -218,6 +221,7 @@ export async function listTasks(date?: string) {
       ...(canViewAll ? {} : { assigneeId: assigneeId ?? actor().employeeId ?? 0n }),
     },
     orderBy: { dueTime: 'asc' },
+    include: { records: { where: { correctsId: null, deleted: false }, take: 1 } },
   })
 }
 

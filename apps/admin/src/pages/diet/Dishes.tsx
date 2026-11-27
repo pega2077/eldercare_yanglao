@@ -1,15 +1,24 @@
+import { apiSend } from '../../api'
 import { SimpleList } from '../../components/SimpleList'
 
 export function Dishes() {
   return (
     <SimpleList
-      title="餐品"
+      title="菜品"
       path="/api/diet/dishes"
       createPath="/api/diet/dishes"
       queryKey="Dishes"
       perm="diet:dish:edit"
-      columns={[{ title: "名称", dataIndex: "name" }, { title: "餐次", dataIndex: "mealCategory" }]}
-      fields={[{ name: "name", label: "名称", required: true }, { name: "mealCategory", label: "餐次", required: true }]}
+      viewCode="diet:dish:view"
+      module="diet"
+      columns={[{ title: '名称', dataIndex: 'name' }, { title: '餐别', dataIndex: 'mealCategory' }, { title: '价格', dataIndex: 'price' }, { title: '状态', dataIndex: 'status' }]}
+      fields={[{ name: 'name', label: '名称', required: true }, { name: 'mealCategory', label: '餐别' }, { name: 'price', label: '价格' }]}
+      actions={[{
+        label: '停用',
+        perm: 'diet:dish:edit',
+        when: (row) => row.status !== 'disabled',
+        run: (row) => apiSend('post', '/api/diet/dishes', { id: row.id, name: row.name, status: 'disabled' }),
+      }]}
     />
   )
 }

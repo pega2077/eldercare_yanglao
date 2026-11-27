@@ -1,3 +1,4 @@
+import { apiSend } from '../../api'
 import { SimpleList } from '../../components/SimpleList'
 
 export function Reservations() {
@@ -8,8 +9,24 @@ export function Reservations() {
       createPath="/api/chk/reservations"
       queryKey="Reservations"
       perm="chk:reservation:create"
-      columns={[{ title: "老人", dataIndex: "elderName" }, { title: "电话", dataIndex: "phone" }]}
-      fields={[{ name: "elderName", label: "老人", required: true }, { name: "phone", label: "电话", required: true }]}
+      viewCode="chk:reservation:view"
+      module="chk"
+      serverPage
+      columns={[{ title: '单号', dataIndex: 'reservationNo' }, { title: '老人', dataIndex: 'elderName' }, { title: '电话', dataIndex: 'phone' }, { title: '状态', dataIndex: 'status' }]}
+      fields={[
+        { name: 'elderName', label: '老人姓名', required: true },
+        { name: 'phone', label: '电话' },
+        { name: 'contactName', label: '联系人' },
+        { name: 'expectedDate', label: '预计日期' },
+        { name: 'remark', label: '备注' },
+      ]}
+      actions={[{
+        label: '取消',
+        perm: 'chk:reservation:edit',
+        danger: true,
+        when: (row) => row.status !== 'cancelled' && row.status !== 'admitted',
+        run: (row) => apiSend('post', `/api/chk/reservations/${String(row.id)}/cancel`),
+      }]}
     />
   )
 }

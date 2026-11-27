@@ -84,6 +84,10 @@ guarded.put('/sys/roles/:id/permissions', requirePermission('sys:role:edit'), as
   ok(res, true)
 }))
 guarded.get('/sys/permissions', requirePermission('sys:permission:view'), asyncHandler(async (_req, res) => ok(res, await sys.listPermissions())))
+guarded.post('/sys/exports', validate(z.object({ body: z.object({ module: z.string().min(1), reason: z.string().trim().min(1, '请填写原因'), code: z.string().min(1) }) })), asyncHandler(async (_req, res) => {
+  const input = res.locals.input as { body: { module: string; reason: string; code: string } }
+  ok(res, await sys.exportList(input.body))
+}))
 guarded.get('/sys/logs', requirePermission('sys:log:view'), validate(z.object({ query: pageQuery.extend({ module: z.string().optional(), from: z.string().optional(), to: z.string().optional() }) })), asyncHandler(async (_req, res) => {
   const input = res.locals.input as { query: { page: number; pageSize: number; module?: string; from?: string; to?: string } }
   ok(res, await sys.listLogs(input.query))
