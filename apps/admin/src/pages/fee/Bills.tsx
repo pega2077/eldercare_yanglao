@@ -1,6 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Form, Input, Space, Table, message } from 'antd'
+import { Button, DatePicker, Form, Space, Table, message } from 'antd'
+import type { Dayjs } from 'dayjs'
 import { apiGet, apiSend } from '../../api'
+import { readMonth, showCell } from '../../components/display'
 
 interface BillItem { id: string; amount: string }
 interface Bill {
@@ -26,12 +28,12 @@ export function Bills() {
   return (
     <div>
       <h2>账单</h2>
-      <Form layout="inline" style={{ marginBottom: 16 }} onFinish={async (values: { period: string }) => {
-        await apiSend('post', '/api/fee/bills/generate', values)
+      <Form layout="inline" style={{ marginBottom: 16 }} onFinish={async (values: { period: Dayjs }) => {
+        await apiSend('post', '/api/fee/bills/generate', { period: readMonth(values.period) })
         message.success('已生成草稿账单')
         await refresh()
       }}>
-        <Form.Item name="period" rules={[{ required: true, message: '请填写账期' }]}><Input placeholder="账期，如 2026-11" /></Form.Item>
+        <Form.Item name="period" rules={[{ required: true, message: '请选择账期' }]}><DatePicker picker="month" allowClear /></Form.Item>
         <Button type="primary" htmlType="submit">生成草稿</Button>
       </Form>
       <Table
@@ -42,7 +44,7 @@ export function Bills() {
         columns={[
           { title: '单号', dataIndex: 'billNo' },
           { title: '账期', dataIndex: 'period' },
-          { title: '状态', dataIndex: 'status' },
+          { title: '状态', dataIndex: 'status', render: (value) => showCell(value, { dict: 'bill_status' }) },
           { title: '应收', dataIndex: 'totalAmount' },
           { title: '已收', dataIndex: 'paidAmount' },
           {

@@ -4,6 +4,7 @@ import dayjs from 'dayjs'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { apiGet, apiSend } from '../../api'
+import { showCell } from '../../components/display'
 import { ElderSelect } from '../../components/Selects'
 
 interface BedCard {
@@ -100,7 +101,7 @@ export function Admission() {
         form={admitForm}
         layout="inline"
         style={{ marginBottom: 16 }}
-        initialValues={{ bedId: params.get('bedId') ?? undefined, admitDate: dayjs() }}
+        initialValues={{ bedId: params.get('bedId') ?? undefined }}
         onFinish={async (values: { elderId: string; bedId: string; assessmentId: string; admitDate: dayjs.Dayjs }) => {
           const bed = choices.find((item) => item.bedId === values.bedId)
           try {
@@ -126,7 +127,7 @@ export function Admission() {
           <Select
             style={{ width: 180 }}
             placeholder="床位"
-            options={openBeds.map((bed) => ({ value: bed.bedId, label: `${bed.roomNo}-${bed.bedNo} ${bed.status}` }))}
+            options={openBeds.map((bed) => ({ value: bed.bedId, label: `${bed.roomNo}-${bed.bedNo} ${showCell(bed.status, { dict: 'bed_status' })}` }))}
           />
         </Form.Item>
         <Form.Item name="assessmentId" rules={[{ required: true, message: '请选择已确认评估' }]}>
@@ -137,7 +138,7 @@ export function Admission() {
           />
         </Form.Item>
         <Form.Item name="admitDate" rules={[{ required: true, message: '请选择日期' }]}>
-          <DatePicker />
+          <DatePicker allowClear />
         </Form.Item>
         <Button type="primary" htmlType="submit">入院</Button>
       </Form>
@@ -147,7 +148,7 @@ export function Admission() {
         dataSource={admissions.data?.list ?? []}
         columns={[
           { title: '入住号', dataIndex: 'admissionNo' },
-          { title: '状态', dataIndex: 'status' },
+          { title: '状态', dataIndex: 'status', render: (value) => showCell(value, { dict: 'admission_status' }) },
           { title: '编号', dataIndex: 'id' },
           {
             title: '操作',

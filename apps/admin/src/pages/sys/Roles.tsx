@@ -29,7 +29,7 @@ export function Roles() {
         perm="sys:role:create"
         viewCode="sys:role:view"
         module="sys"
-        columns={[{ title: '编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'name' }, { title: '数据范围', dataIndex: 'dataScope' }, { title: '状态', dataIndex: 'status' }]}
+        columns={[{ title: '编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'name' }, { title: '数据范围', dataIndex: 'dataScope', dict: 'data_scope' }, { title: '状态', dataIndex: 'status', dict: 'org_status' }]}
         fields={[
           { name: 'code', label: '编码', required: true, when: 'create' },
           { name: 'name', label: '名称', required: true },

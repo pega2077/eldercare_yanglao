@@ -11,7 +11,7 @@ export function Tasks() {
       queryKey="Tasks"
       viewCode="care:task:execute"
       module="care"
-      columns={[{ title: '日期', dataIndex: 'scheduleDate' }, { title: '老人', dataIndex: 'elderId' }, { title: '状态', dataIndex: 'status' }]}
+      columns={[{ title: '日期', dataIndex: 'scheduleDate', kind: 'date' }, { title: '老人', dataIndex: 'elderId' }, { title: '状态', dataIndex: 'status', dict: 'task_status' }]}
       fields={[]}
       actions={[
         { label: '完成', perm: 'care:task:execute', when: (row) => row.status === 'pending', run: (row) => apiSend('post', `/api/care/tasks/${String(row.id)}/complete`, {}) },

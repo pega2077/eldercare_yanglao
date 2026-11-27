@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Form, Input, Space, Table, message } from 'antd'
 import { useState } from 'react'
 import { apiGet, apiSend } from '../../api'
+import { showCell } from '../../components/display'
 import { Perm } from '../../components/Perm'
 
 interface DictItem { id: string; itemCode: string; itemLabel: string; status: string }
@@ -51,7 +52,7 @@ export function Dicts() {
               <Button htmlType="submit" type="primary">新增字典项</Button>
             </Form>
           </Perm>
-          <Table rowKey="id" dataSource={current?.items ?? []} pagination={{ pageSize: 20 }} columns={[{ title: '编码', dataIndex: 'itemCode' }, { title: '名称', dataIndex: 'itemLabel' }, { title: '状态', dataIndex: 'status' }]} />
+          <Table rowKey="id" dataSource={current?.items ?? []} pagination={{ pageSize: 20 }} columns={[{ title: '编码', dataIndex: 'itemCode' }, { title: '名称', dataIndex: 'itemLabel' }, { title: '状态', dataIndex: 'status', render: (value) => showCell(value, { dict: 'org_status' }) }]} />
         </div>
       </Space>
     </div>

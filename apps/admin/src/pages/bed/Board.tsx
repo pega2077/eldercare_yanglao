@@ -4,6 +4,7 @@ import type { Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apiGet, apiSend } from '../../api'
+import { showCell } from '../../components/display'
 
 interface BedCard {
   floorName: string
@@ -59,7 +60,7 @@ export function Board() {
               <Col key={bed.bedId} span={6}>
                 <Card size="small">
                   <div>{bed.roomNo}-{bed.bedNo}</div>
-                  <Tag color={color[bed.status] ?? 'default'}>{bed.status}</Tag>
+                  <Tag color={color[bed.status] ?? 'default'}>{showCell(bed.status, { dict: 'bed_status' })}</Tag>
                   <div>{bed.elderName ?? '空'}</div>
                   {bed.status === 'vacant' || bed.status === 'reserved' ? (
                     <>

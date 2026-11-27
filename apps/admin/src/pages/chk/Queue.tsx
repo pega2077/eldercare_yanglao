@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, InputNumber, Select, Space, Table, message } from 'antd'
 import { useState } from 'react'
 import { apiGet, apiSend } from '../../api'
+import { showCell } from '../../components/display'
 
 interface QueueRow {
   id: string
@@ -41,7 +42,7 @@ export function Queue() {
           { title: '序号', dataIndex: 'queueNo' },
           { title: '优先级', dataIndex: 'priority' },
           { title: '候住单', render: (_value, row) => `${row.reservation.reservationNo} ${row.reservation.elderName ?? ''}` },
-          { title: '状态', dataIndex: 'status' },
+          { title: '状态', dataIndex: 'status', render: (value) => showCell(value, { dict: 'reservation_status' }) },
           {
             title: '操作',
             render: (_value, row) => (

@@ -13,7 +13,7 @@ export function Elders() {
       viewCode="eld:profile:view"
       module="eld"
       serverPage
-      columns={[{ title: '档案号', dataIndex: 'archiveNo' }, { title: '姓名', dataIndex: 'name' }, { title: '电话', dataIndex: 'phone' }, { title: '状态', dataIndex: 'status' }]}
+      columns={[{ title: '档案号', dataIndex: 'archiveNo' }, { title: '姓名', dataIndex: 'name' }, { title: '电话', dataIndex: 'phone' }, { title: '状态', dataIndex: 'status', dict: 'elder_status' }]}
       fields={[
         { name: 'name', label: '姓名', required: true },
         { name: 'gender', label: '性别', kind: 'select', options: [{ value: 'male', label: '男' }, { value: 'female', label: '女' }] },

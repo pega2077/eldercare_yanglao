@@ -1,6 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Form, Input, Select, Table, message } from 'antd'
+import { Button, DatePicker, Form, Input, Select, Table, message } from 'antd'
+import type { Dayjs } from 'dayjs'
 import { apiGet, apiSend } from '../../api'
+import { readDate, showCell } from '../../components/display'
 import { SimpleList } from '../../components/SimpleList'
 
 interface FeeItem { id: string; name: string }
@@ -22,7 +24,7 @@ export function Items() {
         perm="fee:item:edit"
         viewCode="fee:item:view"
         module="fee"
-        columns={[{ title: '编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'name' }, { title: '类别', dataIndex: 'category' }, { title: '周期', dataIndex: 'chargeCycle' }]}
+        columns={[{ title: '编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'name' }, { title: '类别', dataIndex: 'category', dict: 'fee_category' }, { title: '周期', dataIndex: 'chargeCycle', dict: 'charge_cycle', labels: { month: '按月', day: '按天', once: '一次性' } }]}
         fields={[
           { name: 'code', label: '编码', required: true },
           { name: 'name', label: '名称', required: true },
@@ -31,8 +33,8 @@ export function Items() {
         ]}
       />
       <h3 style={{ marginTop: 24 }}>价格标准</h3>
-      <Form layout="inline" style={{ marginBottom: 12 }} onFinish={async (values: { feeItemId: string; price: string; effectiveFrom: string; careLevelId?: string; roomTypeId?: string }) => {
-        await apiSend('post', '/api/fee/standards', values)
+      <Form layout="inline" style={{ marginBottom: 12 }} onFinish={async (values: { feeItemId: string; price: string; effectiveFrom: Dayjs; careLevelId?: string; roomTypeId?: string }) => {
+        await apiSend('post', '/api/fee/standards', { ...values, effectiveFrom: readDate(values.effectiveFrom) })
         message.success('已保存价格标准')
         await client.invalidateQueries({ queryKey: ['fee-standards'] })
       }}>
@@ -46,10 +48,10 @@ export function Items() {
           <Select allowClear style={{ width: 140 }} placeholder="房型" options={(roomTypes.data ?? []).map((item) => ({ value: item.id, label: item.name }))} />
         </Form.Item>
         <Form.Item name="price" rules={[{ required: true }]}><Input placeholder="价格" /></Form.Item>
-        <Form.Item name="effectiveFrom" rules={[{ required: true }]}><Input placeholder="生效日期" /></Form.Item>
+        <Form.Item name="effectiveFrom" rules={[{ required: true, message: '请选择生效日期' }]}><DatePicker allowClear /></Form.Item>
         <Button type="primary" htmlType="submit">保存标准</Button>
       </Form>
-      <Table rowKey="id" dataSource={standards.data ?? []} pagination={{ pageSize: 20 }} columns={[{ title: '项目', dataIndex: 'feeItemId' }, { title: '价格', dataIndex: 'price' }, { title: '生效', dataIndex: 'effectiveFrom' }]} />
+      <Table rowKey="id" dataSource={standards.data ?? []} pagination={{ pageSize: 20 }} columns={[{ title: '项目', dataIndex: 'feeItemId' }, { title: '价格', dataIndex: 'price' }, { title: '生效', dataIndex: 'effectiveFrom', render: (value) => showCell(value, { kind: 'date' }) }]} />
     </div>
   )
 }

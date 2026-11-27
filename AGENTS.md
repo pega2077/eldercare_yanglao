@@ -13,3 +13,6 @@
 - 改表顺序：先改 `database/schema.prisma`，再生成迁移，最后同步 `docs/设计/数据库设计.md`。
 - 业务代码不手写 SQL。视图由迁移末尾的 `database/views.sql` 创建。聚合视图含 `row_id`（分组列 md5），供 Prisma `view` 模型标识行。若 Prisma 移除 `views` 预览特性，Repository 改为 `$queryRaw` 读取这些视图，且这是唯一允许的 SQL 例外。
 - 提交说明使用 `feat:`、`fix:`、`refactor:`、`docs:`、`test:`、`chore:`。
+- 管理端面向中文用户。状态和字典编码显示 `packages/shared` 里的中文标签，不直接显示英文编码。
+- 表单里的日期、时间、月份使用 Ant Design 的 `DatePicker` 或 `TimePicker`，不让用户手填日期字符串。
+- 列表和详情里还没填写的时间显示 `-`。不要用当前时间或 1970 年这类默认日期占位。

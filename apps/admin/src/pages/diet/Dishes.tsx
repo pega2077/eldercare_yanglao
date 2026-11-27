@@ -11,7 +11,7 @@ export function Dishes() {
       perm="diet:dish:edit"
       viewCode="diet:dish:view"
       module="diet"
-      columns={[{ title: '名称', dataIndex: 'name' }, { title: '餐别', dataIndex: 'mealCategory' }, { title: '价格', dataIndex: 'price' }, { title: '状态', dataIndex: 'status' }]}
+      columns={[{ title: '名称', dataIndex: 'name' }, { title: '餐别', dataIndex: 'mealCategory', dict: 'meal_type' }, { title: '价格', dataIndex: 'price' }, { title: '状态', dataIndex: 'status', dict: 'org_status' }]}
       fields={[{ name: 'name', label: '名称', required: true }, { name: 'mealCategory', label: '餐别' }, { name: 'price', label: '价格' }]}
       actions={[{
         label: '停用',

@@ -25,7 +25,7 @@ export function Users() {
         viewCode="sys:user:view"
         module="sys"
         serverPage
-        columns={[{ title: '用户名', dataIndex: 'username' }, { title: '姓名', dataIndex: 'displayName' }, { title: '状态', dataIndex: 'status' }]}
+        columns={[{ title: '用户名', dataIndex: 'username' }, { title: '姓名', dataIndex: 'displayName' }, { title: '状态', dataIndex: 'status', dict: 'org_status' }]}
         fields={[
           { name: 'username', label: '用户名', required: true, when: 'create' },
           { name: 'password', label: '密码', required: true, kind: 'password', when: 'create' },

@@ -20,9 +20,9 @@ export function Handovers() {
         summary: values.summary,
         items: [{ itemType: 'note', content: String(values.content ?? values.summary ?? '交接') }],
       })}
-      columns={[{ title: '日期', dataIndex: 'shiftDate' }, { title: '摘要', dataIndex: 'summary' }, { title: '状态', dataIndex: 'status' }]}
+      columns={[{ title: '日期', dataIndex: 'shiftDate', kind: 'date' }, { title: '摘要', dataIndex: 'summary' }, { title: '状态', dataIndex: 'status', dict: 'handover_status' }]}
       fields={[
-        { name: 'shiftDate', label: '日期', required: true },
+        { name: 'shiftDate', label: '日期', required: true, kind: 'date' },
         { name: 'fromShiftId', label: '交班班次', required: true },
         { name: 'toShiftId', label: '接班班次', required: true },
         { name: 'fromEmployeeId', label: '交班人', required: true, kind: 'employee' },

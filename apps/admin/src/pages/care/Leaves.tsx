@@ -11,11 +11,11 @@ export function Leaves() {
       perm="care:leave:create"
       viewCode="care:leave:view"
       module="care"
-      columns={[{ title: '入住', dataIndex: 'admissionId' }, { title: '开始', dataIndex: 'startAt' }, { title: '保床', dataIndex: 'keepBed' }, { title: '状态', dataIndex: 'status' }]}
+      columns={[{ title: '入住', dataIndex: 'admissionId' }, { title: '开始', dataIndex: 'startAt', kind: 'datetime' }, { title: '保床', dataIndex: 'keepBed', kind: 'bool' }, { title: '状态', dataIndex: 'status', dict: 'leave_status' }]}
       fields={[
         { name: 'admissionId', label: '入住编号', required: true },
-        { name: 'startAt', label: '开始时间', required: true },
-        { name: 'expectedReturnAt', label: '预计返院' },
+        { name: 'startAt', label: '开始时间', required: true, kind: 'datetime' },
+        { name: 'expectedReturnAt', label: '预计返院', kind: 'datetime' },
         { name: 'keepBed', label: '保留床位', kind: 'switch' },
         { name: 'reason', label: '原因' },
       ]}

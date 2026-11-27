@@ -1,7 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Form, Input, Select, Space, Table, Tabs, message } from 'antd'
+import { Button, DatePicker, Form, Input, Select, Space, Table, Tabs, message } from 'antd'
+import type { Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { apiGet, apiSend } from '../../api'
+import { readDate, showCell } from '../../components/display'
 
 interface Drug { id: string; name: string }
 interface Warehouse { id: string; name: string }
@@ -34,12 +36,12 @@ export function Stocks() {
         </Form.Item>
         <Button htmlType="submit">新增仓库</Button>
       </Form>
-      <Form layout="inline" style={{ marginBottom: 12 }} onFinish={async (values: { billType: string; toWarehouseId?: string; fromWarehouseId?: string; drugId: string; batchNo: string; expireDate: string; qty: string }) => {
+      <Form layout="inline" style={{ marginBottom: 12 }} onFinish={async (values: { billType: string; toWarehouseId?: string; fromWarehouseId?: string; drugId: string; batchNo: string; expireDate: Dayjs; qty: string }) => {
         const row = await apiSend<{ id: string }>('post', '/api/med/stock-bills', {
           billType: values.billType,
           toWarehouseId: values.toWarehouseId,
           fromWarehouseId: values.fromWarehouseId,
-          items: [{ drugId: values.drugId, batchNo: values.batchNo, expireDate: values.expireDate, qty: values.qty }],
+          items: [{ drugId: values.drugId, batchNo: values.batchNo, expireDate: readDate(values.expireDate), qty: values.qty }],
         })
         setBillId(row.id)
         message.success(`单据 ${row.id} 已生成，请确认`)
@@ -51,7 +53,7 @@ export function Stocks() {
         <Form.Item name="toWarehouseId"><Select allowClear style={{ width: 140 }} placeholder="入库仓" options={(warehouses.data ?? []).map((item) => ({ value: item.id, label: item.name }))} /></Form.Item>
         <Form.Item name="drugId" rules={[{ required: true }]}><Select style={{ width: 140 }} placeholder="药品" options={(drugs.data ?? []).map((item) => ({ value: item.id, label: item.name }))} /></Form.Item>
         <Form.Item name="batchNo" rules={[{ required: true }]}><Input placeholder="批次" /></Form.Item>
-        <Form.Item name="expireDate" rules={[{ required: true }]}><Input placeholder="效期" /></Form.Item>
+        <Form.Item name="expireDate" rules={[{ required: true, message: '请选择效期' }]}><DatePicker allowClear /></Form.Item>
         <Form.Item name="qty" rules={[{ required: true }]}><Input placeholder="数量" /></Form.Item>
         <Button type="primary" htmlType="submit">制单</Button>
       </Form>
@@ -64,8 +66,8 @@ export function Stocks() {
         }}>确认单据</Button>
       </Space>
       <Tabs items={[
-        { key: 'stock', label: '库存', children: <Table rowKey="id" dataSource={stocks.data ?? []} pagination={{ pageSize: 20 }} columns={[{ title: '药品', dataIndex: 'drugId' }, { title: '批次', dataIndex: 'batchNo' }, { title: '效期', dataIndex: 'expireDate' }, { title: '数量', dataIndex: 'qty' }]} /> },
-        { key: 'expiry', label: '效期警戒', children: <Table rowKey={(row) => `${row.drugId}-${row.batchNo}`} dataSource={expiry.data ?? []} pagination={{ pageSize: 20 }} columns={[{ title: '药品', dataIndex: 'drugName' }, { title: '批次', dataIndex: 'batchNo' }, { title: '效期', dataIndex: 'expireDate' }, { title: '数量', dataIndex: 'qty' }]} /> },
+        { key: 'stock', label: '库存', children: <Table rowKey="id" dataSource={stocks.data ?? []} pagination={{ pageSize: 20 }} columns={[{ title: '药品', dataIndex: 'drugId' }, { title: '批次', dataIndex: 'batchNo' }, { title: '效期', dataIndex: 'expireDate', render: (value) => showCell(value, { kind: 'date' }) }, { title: '数量', dataIndex: 'qty' }]} /> },
+        { key: 'expiry', label: '效期警戒', children: <Table rowKey={(row) => `${row.drugId}-${row.batchNo}`} dataSource={expiry.data ?? []} pagination={{ pageSize: 20 }} columns={[{ title: '药品', dataIndex: 'drugName' }, { title: '批次', dataIndex: 'batchNo' }, { title: '效期', dataIndex: 'expireDate', render: (value) => showCell(value, { kind: 'date' }) }, { title: '数量', dataIndex: 'qty' }]} /> },
         { key: 'qty', label: '库存警戒', children: <Table rowKey={(row) => String(row.drugId)} dataSource={quantity.data ?? []} pagination={{ pageSize: 20 }} columns={[{ title: '药品', dataIndex: 'drugName' }, { title: '数量', dataIndex: 'qty' }]} /> },
       ]} />
     </div>

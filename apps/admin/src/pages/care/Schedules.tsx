@@ -13,9 +13,9 @@ export function Schedules() {
       perm="care:schedule:edit"
       viewCode="care:schedule:view"
       module="care"
-      columns={[{ title: '日期', dataIndex: 'scheduleDate' }, { title: '班次', dataIndex: 'shiftId' }, { title: '员工', dataIndex: 'employeeId' }, { title: '状态', dataIndex: 'status' }]}
+      columns={[{ title: '日期', dataIndex: 'scheduleDate', kind: 'date' }, { title: '班次', dataIndex: 'shiftId' }, { title: '员工', dataIndex: 'employeeId' }, { title: '状态', dataIndex: 'status', labels: { published: '已发布' } }]}
       fields={[
-        { name: 'scheduleDate', label: '日期', required: true },
+        { name: 'scheduleDate', label: '日期', required: true, kind: 'date' },
         { name: 'shiftId', label: '班次', required: true, kind: 'select', options: (shifts.data ?? []).map((item) => ({ value: item.id, label: item.name })) },
         { name: 'employeeId', label: '员工', required: true, kind: 'employee' },
       ]}

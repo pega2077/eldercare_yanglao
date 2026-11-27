@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { apiGet, apiSend } from '../../api'
 import { SimpleList } from '../../components/SimpleList'
 import { Modal, Table, message } from 'antd'
+import { showCell } from '../../components/display'
 
 interface Txn { id: string; txnType: string; qty: string; createdAt: string }
 
@@ -45,7 +46,7 @@ export function OwnDrugs() {
         ]}
       />
       <Modal title="自带药流水" open={!!txns} footer={null} onCancel={() => setTxns(null)}>
-        <Table rowKey="id" dataSource={txns ?? []} pagination={false} columns={[{ title: '类型', dataIndex: 'txnType' }, { title: '数量', dataIndex: 'qty' }, { title: '时间', dataIndex: 'createdAt' }]} />
+        <Table rowKey="id" dataSource={txns ?? []} pagination={false} columns={[{ title: '类型', dataIndex: 'txnType', render: (value) => showCell(value, { dict: 'own_drug_txn' }) }, { title: '数量', dataIndex: 'qty' }, { title: '时间', dataIndex: 'createdAt', render: (value) => showCell(value, { kind: 'datetime' }) }]} />
       </Modal>
     </>
   )

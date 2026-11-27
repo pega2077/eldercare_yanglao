@@ -22,7 +22,7 @@ export function Employees() {
         { title: '工号', dataIndex: 'empNo' },
         { title: '姓名', dataIndex: 'name' },
         { title: '电话', dataIndex: 'phone' },
-        { title: '状态', dataIndex: 'status' },
+        { title: '状态', dataIndex: 'status', dict: 'employee_status' },
       ]}
       fields={[
         { name: 'empNo', label: '工号', required: true, when: 'create' },

@@ -1,21 +1,25 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Form, Input, InputNumber, Modal, Select, Space, Switch, Table, message } from 'antd'
+import { Button, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Switch, Table, TimePicker, message } from 'antd'
 import type { ReactNode } from 'react'
 import { useMemo, useState } from 'react'
 import { apiGet, apiSend } from '../api'
+import { fillForm, normalizeForm, showCell, type CellKind } from './display'
 import { DictSelect, ElderSelect, EmployeeSelect } from './Selects'
 import { Perm } from './Perm'
 
 export interface ListColumn {
   title: string
   dataIndex: string
+  dict?: string
+  kind?: CellKind
+  labels?: Record<string, string>
 }
 
 export interface ListField {
   name: string
   label: string
   required?: boolean
-  kind?: 'text' | 'password' | 'textarea' | 'number' | 'select' | 'multi' | 'dict' | 'elder' | 'employee' | 'switch'
+  kind?: 'text' | 'password' | 'textarea' | 'number' | 'select' | 'multi' | 'dict' | 'elder' | 'employee' | 'switch' | CellKind
   options?: { value: string; label: string }[]
   dict?: string
   when?: 'create' | 'edit'
@@ -37,7 +41,7 @@ interface PageResult {
 function csv(columns: ListColumn[], rows: Record<string, unknown>[]) {
   const header = columns.map((column) => column.title).join(',')
   const body = rows.map((row) => columns.map((column) => {
-    const text = row[column.dataIndex] == null ? '' : String(row[column.dataIndex])
+    const text = showCell(row[column.dataIndex], column)
     return `"${text.replace(/"/g, '""')}"`
   }).join(','))
   return `\uFEFF${[header, ...body].join('\n')}`
@@ -62,6 +66,10 @@ function FieldInput(props: { field: ListField }) {
   if (field.kind === 'elder') return <ElderSelect />
   if (field.kind === 'employee') return <EmployeeSelect />
   if (field.kind === 'switch') return <Switch />
+  if (field.kind === 'date') return <DatePicker allowClear style={{ width: '100%' }} />
+  if (field.kind === 'month') return <DatePicker picker="month" allowClear style={{ width: '100%' }} />
+  if (field.kind === 'datetime') return <DatePicker showTime allowClear style={{ width: '100%' }} />
+  if (field.kind === 'time') return <TimePicker format="HH:mm" allowClear style={{ width: '100%' }} />
   return <Input />
 }
 
@@ -145,14 +153,18 @@ export function SimpleList(props: {
         dataSource={rows}
         pagination={{ current: page, pageSize, total, onChange: setPage }}
         columns={[
-          ...props.columns,
+          ...props.columns.map((column) => ({
+            title: column.title,
+            dataIndex: column.dataIndex,
+            render: (value: unknown) => showCell(value, column),
+          })),
           {
             title: '操作',
             dataIndex: 'id',
             render: (_value, row) => (
               <Space>
                 {props.editPath ? (
-                  <Button size="small" onClick={() => { setEditing(row); form.setFieldsValue(row); setOpen(true) }}>编辑</Button>
+                  <Button size="small" onClick={() => { setEditing(row); form.setFieldsValue(fillForm(row, props.fields)); setOpen(true) }}>编辑</Button>
                 ) : null}
                 {(props.actions ?? []).filter((action) => !action.when || action.when(row)).map((action) => {
                   const button = (
@@ -178,7 +190,8 @@ export function SimpleList(props: {
           form={form}
           layout="vertical"
           onFinish={async (values: Record<string, unknown>) => {
-            const payload = props.prepare ? props.prepare(values, !!editing) : values
+            const normalized = normalizeForm(values, fields)
+            const payload = props.prepare ? props.prepare(normalized, !!editing) : normalized
             try {
               if (editing && props.editPath) {
                 await apiSend('patch', `${props.editPath}/${String(editing.id)}`, { ...payload, version: Number(editing.version ?? 0) })

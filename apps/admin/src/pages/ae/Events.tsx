@@ -14,14 +14,14 @@ export function Events() {
       viewCode="ae:event:view"
       module="ae"
       serverPage
-      columns={[{ title: '单号', dataIndex: 'eventNo' }, { title: '时间', dataIndex: 'occurAt' }, { title: '经过', dataIndex: 'description' }, { title: '状态', dataIndex: 'status' }]}
+      columns={[{ title: '单号', dataIndex: 'eventNo' }, { title: '时间', dataIndex: 'occurAt', kind: 'datetime' }, { title: '经过', dataIndex: 'description' }, { title: '状态', dataIndex: 'status', dict: 'ae_status' }]}
       fields={[
         { name: 'eventTypeId', label: '类型', required: true, kind: 'select', options: (types.data ?? []).map((item) => ({ value: item.id, label: item.name })) },
         { name: 'elderId', label: '老人', kind: 'elder' },
-        { name: 'occurAt', label: '发生时间', required: true },
+        { name: 'occurAt', label: '发生时间', required: true, kind: 'datetime' },
         { name: 'description', label: '经过', required: true, kind: 'textarea' },
       ]}
-      statusOptions={[{ value: 'reported', label: '已上报' }, { value: 'following', label: '跟进中' }, { value: 'closed', label: '已关闭' }]}
+      statusOptions={[{ value: 'reported', label: '待接手' }, { value: 'following', label: '跟进中' }, { value: 'closed', label: '已关闭' }]}
       actions={[
         {
           label: '跟进',

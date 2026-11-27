@@ -18,7 +18,7 @@ export function Buildings() {
         perm="bed:setting:edit"
         viewCode="bed:setting:view"
         module="bed"
-        columns={[{ title: '编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'name' }, { title: '状态', dataIndex: 'status' }]}
+        columns={[{ title: '编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'name' }, { title: '状态', dataIndex: 'status', dict: 'org_status' }]}
         fields={[{ name: 'code', label: '编码', required: true }, { name: 'name', label: '名称', required: true }]}
       />
       <div style={{ marginTop: 24 }}>

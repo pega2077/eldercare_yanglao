@@ -38,7 +38,7 @@ export function Rooms() {
             viewCode="bed:setting:view"
             module="bed"
             prepare={(values) => ({ ...values, floorId: currentFloor, roomTypeId: values.roomTypeId })}
-            columns={[{ title: '房号', dataIndex: 'roomNo' }, { title: '状态', dataIndex: 'status' }]}
+            columns={[{ title: '房号', dataIndex: 'roomNo' }, { title: '状态', dataIndex: 'status', dict: 'org_status' }]}
             fields={[
               { name: 'roomNo', label: '房号', required: true },
               { name: 'roomTypeId', label: '房型', kind: 'select', options: (types.data ?? []).map((item) => ({ value: item.id, label: item.name })) },
@@ -59,7 +59,7 @@ export function Rooms() {
             viewCode="bed:setting:view"
             module="bed"
             prepare={(values) => ({ ...values, roomId: currentRoom })}
-            columns={[{ title: '床号', dataIndex: 'bedNo' }, { title: '状态', dataIndex: 'status' }]}
+            columns={[{ title: '床号', dataIndex: 'bedNo' }, { title: '状态', dataIndex: 'status', dict: 'bed_status' }]}
             fields={[{ name: 'bedNo', label: '床号', required: true }]}
           />
         ) : null}

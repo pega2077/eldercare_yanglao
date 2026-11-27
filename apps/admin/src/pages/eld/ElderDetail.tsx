@@ -1,7 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Descriptions, Form, Input, Select, Switch, Table, Tabs, message } from 'antd'
+import { Button, DatePicker, Descriptions, Form, Input, Select, Switch, Table, Tabs, message } from 'antd'
+import type { Dayjs } from 'dayjs'
 import { useParams } from 'react-router-dom'
 import { apiGet, apiSend } from '../../api'
+import { readDate, showCell } from '../../components/display'
 import { Perm } from '../../components/Perm'
 
 interface Contact { id: string; name: string; relation: string | null; phone: string | null; isEmergency: boolean }
@@ -38,7 +40,7 @@ export function ElderDetail() {
         <Descriptions.Item label="姓名">{elder?.name}</Descriptions.Item>
         <Descriptions.Item label="证件号">{elder?.idCard}</Descriptions.Item>
         <Descriptions.Item label="电话">{elder?.phone}</Descriptions.Item>
-        <Descriptions.Item label="状态">{elder?.status}</Descriptions.Item>
+        <Descriptions.Item label="状态">{showCell(elder?.status, { dict: 'elder_status' })}</Descriptions.Item>
       </Descriptions>
       <Perm code="eld:profile:edit">
         <Button style={{ marginTop: 12 }} onClick={async () => {
@@ -77,12 +79,12 @@ export function ElderDetail() {
             children: (
               <Perm code="eld:medical:view">
                 <Perm code="eld:medical:edit">
-                  <Form layout="inline" style={{ marginBottom: 12 }} onFinish={async (values: { recordDate: string; diagnosis: string }) => {
-                    await apiSend('post', `/api/elders/${id}/medical-records`, values)
+                  <Form layout="inline" style={{ marginBottom: 12 }} onFinish={async (values: { recordDate: Dayjs; diagnosis: string }) => {
+                    await apiSend('post', `/api/elders/${id}/medical-records`, { ...values, recordDate: readDate(values.recordDate) })
                     message.success('已保存病历')
                     await refresh()
                   }}>
-                    <Form.Item name="recordDate" rules={[{ required: true }]}><Input placeholder="日期 YYYY-MM-DD" /></Form.Item>
+                    <Form.Item name="recordDate" rules={[{ required: true, message: '请选择日期' }]}><DatePicker allowClear /></Form.Item>
                     <Form.Item name="diagnosis" rules={[{ required: true }]}><Input placeholder="诊断" /></Form.Item>
                     <Button htmlType="submit">添加病历</Button>
                   </Form>
@@ -95,7 +97,7 @@ export function ElderDetail() {
                     <Button htmlType="submit">添加药方</Button>
                   </Form>
                 </Perm>
-                <Table rowKey="id" dataSource={elder?.medicalRecords ?? []} pagination={false} columns={[{ title: '日期', dataIndex: 'recordDate' }, { title: '诊断', dataIndex: 'diagnosis' }]} />
+                <Table rowKey="id" dataSource={elder?.medicalRecords ?? []} pagination={false} columns={[{ title: '日期', dataIndex: 'recordDate', render: (value) => showCell(value, { kind: 'date' }) }, { title: '诊断', dataIndex: 'diagnosis' }]} />
               </Perm>
             ),
           },
@@ -105,18 +107,18 @@ export function ElderDetail() {
             children: (
               <>
                 <Perm code="eld:profile:edit">
-                  <Form layout="inline" style={{ marginBottom: 12 }} onFinish={async (values: { eventDate: string; eventType: string; title: string }) => {
-                    await apiSend('post', `/api/elders/${id}/life-events`, values)
+                  <Form layout="inline" style={{ marginBottom: 12 }} onFinish={async (values: { eventDate: Dayjs; eventType: string; title: string }) => {
+                    await apiSend('post', `/api/elders/${id}/life-events`, { ...values, eventDate: readDate(values.eventDate) })
                     message.success('已记录')
                     await refresh()
                   }}>
-                    <Form.Item name="eventDate" rules={[{ required: true }]}><Input placeholder="日期" /></Form.Item>
+                    <Form.Item name="eventDate" rules={[{ required: true, message: '请选择日期' }]}><DatePicker allowClear /></Form.Item>
                     <Form.Item name="eventType" rules={[{ required: true }]}><Input placeholder="类型" /></Form.Item>
                     <Form.Item name="title" rules={[{ required: true }]}><Input placeholder="标题" /></Form.Item>
                     <Button htmlType="submit">添加</Button>
                   </Form>
                 </Perm>
-                <Table rowKey="id" dataSource={elder?.lifeEvents ?? []} pagination={false} columns={[{ title: '日期', dataIndex: 'eventDate' }, { title: '类型', dataIndex: 'eventType' }, { title: '标题', dataIndex: 'title' }]} />
+                <Table rowKey="id" dataSource={elder?.lifeEvents ?? []} pagination={false} columns={[{ title: '日期', dataIndex: 'eventDate', render: (value) => showCell(value, { kind: 'date' }) }, { title: '类型', dataIndex: 'eventType' }, { title: '标题', dataIndex: 'title' }]} />
               </>
             ),
           },
@@ -126,12 +128,12 @@ export function ElderDetail() {
             children: (
               <>
                 <Perm code="eld:exam:edit">
-                  <Form layout="inline" style={{ marginBottom: 12 }} onFinish={async (values: { examDate: string; examItemId: string; resultValue?: string }) => {
-                    await apiSend('post', `/api/elders/${id}/exams`, { examDate: values.examDate, results: [{ examItemId: values.examItemId, resultValue: values.resultValue }] })
+                  <Form layout="inline" style={{ marginBottom: 12 }} onFinish={async (values: { examDate: Dayjs; examItemId: string; resultValue?: string }) => {
+                    await apiSend('post', `/api/elders/${id}/exams`, { examDate: readDate(values.examDate), results: [{ examItemId: values.examItemId, resultValue: values.resultValue }] })
                     message.success('已保存体检')
                     await refresh()
                   }}>
-                    <Form.Item name="examDate" rules={[{ required: true }]}><Input placeholder="日期" /></Form.Item>
+                    <Form.Item name="examDate" rules={[{ required: true, message: '请选择日期' }]}><DatePicker allowClear /></Form.Item>
                     <Form.Item name="examItemId" rules={[{ required: true }]}>
                       <Select style={{ width: 160 }} placeholder="项目" options={(items.data ?? []).filter((item) => item.status === 'enabled').map((item) => ({ value: item.id, label: item.name }))} />
                     </Form.Item>
@@ -139,7 +141,7 @@ export function ElderDetail() {
                     <Button htmlType="submit">添加</Button>
                   </Form>
                 </Perm>
-                <Table rowKey="id" dataSource={elder?.examRecords ?? []} pagination={false} columns={[{ title: '日期', dataIndex: 'examDate' }, { title: '结论', dataIndex: 'conclusion' }]} />
+                <Table rowKey="id" dataSource={elder?.examRecords ?? []} pagination={false} columns={[{ title: '日期', dataIndex: 'examDate', render: (value) => showCell(value, { kind: 'date' }) }, { title: '结论', dataIndex: 'conclusion', render: (value) => value == null || value === '' ? '-' : String(value) }]} />
               </>
             ),
           },
@@ -156,13 +158,13 @@ export function ElderDetail() {
                   <Form.Item name="content" rules={[{ required: true }]}><Input placeholder="忌口内容" /></Form.Item>
                   <Button htmlType="submit">添加忌口</Button>
                 </Form>
-                <Form layout="inline" style={{ marginBottom: 12 }} onFinish={async (values: { dietType: string; startDate: string }) => {
-                  await apiSend('post', '/api/diet/plans', { elderId: id, dietType: values.dietType, startDate: values.startDate })
+                <Form layout="inline" style={{ marginBottom: 12 }} onFinish={async (values: { dietType: string; startDate: Dayjs }) => {
+                  await apiSend('post', '/api/diet/plans', { elderId: id, dietType: values.dietType, startDate: readDate(values.startDate) })
                   message.success('已保存饮食计划')
                   await refresh()
                 }}>
                   <Form.Item name="dietType" rules={[{ required: true }]}><Input placeholder="饮食类型" /></Form.Item>
-                  <Form.Item name="startDate" rules={[{ required: true }]}><Input placeholder="开始日期" /></Form.Item>
+                  <Form.Item name="startDate" rules={[{ required: true, message: '请选择开始日期' }]}><DatePicker allowClear /></Form.Item>
                   <Button htmlType="submit">添加计划</Button>
                 </Form>
                 <Table rowKey="id" dataSource={elder?.taboos ?? []} pagination={false} columns={[{ title: '忌口', dataIndex: 'content' }]} />

@@ -3,6 +3,7 @@ import { Button, DatePicker, Select, Space, Table } from 'antd'
 import type { Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { apiGet, apiSend } from '../../api'
+import { showCell } from '../../components/display'
 
 const dimensions = [
   { value: 'type', label: '类型' },
@@ -34,7 +35,7 @@ export function Analysis() {
         }}>生成快照</Button>
       </Space>
       <p>未结 {stats.data?.open ?? 0} 件。同一事件的多次跟进仍计 1 件。</p>
-      <Table rowKey={(_row, index) => String(index)} dataSource={stats.data?.rows ?? []} pagination={{ pageSize: 20 }} columns={[{ title: '状态', dataIndex: 'status' }, { title: '类型', dataIndex: 'eventTypeId' }, { title: '件数', render: (_value, row) => row._count._all }]} />
+      <Table rowKey={(_row, index) => String(index)} dataSource={stats.data?.rows ?? []} pagination={{ pageSize: 20 }} columns={[{ title: '状态', dataIndex: 'status', render: (value) => showCell(value, { dict: 'ae_status' }) }, { title: '类型', dataIndex: 'eventTypeId' }, { title: '件数', render: (_value, row) => row._count._all }]} />
       {snapshot ? <pre>{JSON.stringify(snapshot, null, 2)}</pre> : null}
     </div>
   )

@@ -1,6 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Form, Input, Select, Table, message } from 'antd'
+import { Button, DatePicker, Form, Input, Select, Table, message } from 'antd'
+import type { Dayjs } from 'dayjs'
 import { apiGet, apiSend } from '../../api'
+import { readDate, showCell } from '../../components/display'
 import { ElderSelect } from '../../components/Selects'
 
 interface OrderItem { id: string; drugName: string; status: string }
@@ -15,17 +17,17 @@ export function Orders() {
   return (
     <div>
       <h2>用药单</h2>
-      <Form layout="inline" style={{ marginBottom: 12 }} onFinish={async (values: { elderId: string; startDate: string; drugName: string; drugSource: string }) => {
+      <Form layout="inline" style={{ marginBottom: 12 }} onFinish={async (values: { elderId: string; startDate: Dayjs; drugName: string; drugSource: string }) => {
         await apiSend('post', '/api/med/orders', {
           elderId: values.elderId,
-          startDate: values.startDate,
+          startDate: readDate(values.startDate),
           items: [{ drugSource: values.drugSource, drugName: values.drugName }],
         })
         message.success('已开立用药单')
         await refresh()
       }}>
         <Form.Item name="elderId" rules={[{ required: true }]}><ElderSelect /></Form.Item>
-        <Form.Item name="startDate" rules={[{ required: true }]}><Input placeholder="开始日期" /></Form.Item>
+        <Form.Item name="startDate" rules={[{ required: true, message: '请选择开始日期' }]}><DatePicker allowClear /></Form.Item>
         <Form.Item name="drugSource" initialValue="stock" rules={[{ required: true }]}>
           <Select style={{ width: 120 }} options={[{ value: 'stock', label: '药房' }, { value: 'own', label: '自带' }]} />
         </Form.Item>
@@ -44,7 +46,7 @@ export function Orders() {
               dataSource={order.items}
               columns={[
                 { title: '药品', dataIndex: 'drugName' },
-                { title: '状态', dataIndex: 'status' },
+                { title: '状态', dataIndex: 'status', render: (value) => showCell(value, { dict: 'order_status' }) },
                 {
                   title: '发药',
                   render: (_value, item) => (
@@ -69,7 +71,7 @@ export function Orders() {
         columns={[
           { title: '单号', dataIndex: 'orderNo' },
           { title: '老人', dataIndex: 'elderId' },
-          { title: '状态', dataIndex: 'status' },
+          { title: '状态', dataIndex: 'status', render: (value) => showCell(value, { dict: 'order_status' }) },
           {
             title: '操作',
             render: (_value, row) => row.status === 'active' ? <Button size="small" onClick={async () => { await apiSend('post', `/api/med/orders/${row.id}/stop`); message.success('已停止'); await refresh() }}>停止</Button> : null,

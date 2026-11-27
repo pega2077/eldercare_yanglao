@@ -3,6 +3,7 @@ import { Button, DatePicker, Input, Space, Table } from 'antd'
 import type { Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { apiGet, apiSend } from '../../api'
+import { showCell } from '../../components/display'
 import { Perm } from '../../components/Perm'
 
 interface LogRow {
@@ -36,7 +37,7 @@ export function Logs() {
     { title: '动作', dataIndex: 'action' },
     { title: '摘要', dataIndex: 'summary' },
     { title: '原因', dataIndex: 'reason' },
-    { title: '时间', dataIndex: 'createdAt' },
+    { title: '时间', dataIndex: 'createdAt', render: (value: string) => showCell(value, { kind: 'datetime' }) },
   ]
   return (
     <div>
@@ -56,7 +57,10 @@ export function Logs() {
           <Button type="primary" onClick={async () => {
             await apiSend('post', '/api/sys/exports', { module: 'sys', reason, code: 'sys:log:view' })
             const header = columns.map((column) => column.title).join(',')
-            const body = (query.data?.list ?? []).map((row) => columns.map((column) => `"${String(row[column.dataIndex as keyof LogRow] ?? '').replace(/"/g, '""')}"`).join(','))
+            const body = (query.data?.list ?? []).map((row) => columns.map((column) => {
+              const text = column.dataIndex === 'createdAt' ? showCell(row.createdAt, { kind: 'datetime' }) : String(row[column.dataIndex as keyof LogRow] ?? '')
+              return `"${text.replace(/"/g, '""')}"`
+            }).join(','))
             const blob = new Blob([`\uFEFF${[header, ...body].join('\n')}`], { type: 'text/csv;charset=utf-8' })
             const url = URL.createObjectURL(blob)
             const link = document.createElement('a')

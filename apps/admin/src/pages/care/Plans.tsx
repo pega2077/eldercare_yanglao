@@ -1,6 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Form, Input, Select, Tabs, message } from 'antd'
+import { Button, DatePicker, Form, Input, Select, Tabs, message } from 'antd'
+import type { Dayjs } from 'dayjs'
 import { apiGet, apiSend } from '../../api'
+import { readDate } from '../../components/display'
 import { SimpleList } from '../../components/SimpleList'
 
 export function Plans() {
@@ -21,7 +23,7 @@ export function Plans() {
             perm="care:plan:edit"
             viewCode="care:plan:view"
             module="care"
-            columns={[{ title: '编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'name' }, { title: '状态', dataIndex: 'status' }]}
+            columns={[{ title: '编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'name' }, { title: '状态', dataIndex: 'status', dict: 'org_status' }]}
             fields={[{ name: 'code', label: '编码', required: true }, { name: 'name', label: '名称', required: true }, { name: 'description', label: '说明' }]}
             actions={[{ label: '停用', perm: 'care:plan:edit', when: (row) => row.status !== 'disabled', run: (row) => apiSend('post', '/api/care/levels', { id: row.id, code: row.code, name: row.name, status: 'disabled' }) }]}
           />
@@ -39,7 +41,7 @@ export function Plans() {
             perm="care:plan:edit"
             viewCode="care:plan:view"
             module="care"
-            columns={[{ title: '编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'name' }, { title: '计费', dataIndex: 'chargeable' }]}
+            columns={[{ title: '编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'name' }, { title: '计费', dataIndex: 'chargeable', kind: 'bool' }]}
             fields={[
               { name: 'code', label: '编码', required: true },
               { name: 'name', label: '名称', required: true },
@@ -53,10 +55,10 @@ export function Plans() {
         label: '护理计划',
         children: (
           <>
-            <Form layout="inline" style={{ marginBottom: 12 }} onFinish={async (values: { admissionId: string; effectiveFrom: string; careLevelId?: string; careItemId: string }) => {
+            <Form layout="inline" style={{ marginBottom: 12 }} onFinish={async (values: { admissionId: string; effectiveFrom: Dayjs; careLevelId?: string; careItemId: string }) => {
               await apiSend('post', '/api/care/plans', {
                 admissionId: values.admissionId,
-                effectiveFrom: values.effectiveFrom,
+                effectiveFrom: readDate(values.effectiveFrom),
                 careLevelId: values.careLevelId,
                 items: [{ careItemId: values.careItemId }],
               })
@@ -70,7 +72,7 @@ export function Plans() {
               <Form.Item name="careItemId" rules={[{ required: true }]}>
                 <Select style={{ width: 160 }} placeholder="护理项目" options={(items.data ?? []).map((item) => ({ value: item.id, label: item.name }))} />
               </Form.Item>
-              <Form.Item name="effectiveFrom" rules={[{ required: true }]}><Input placeholder="生效日期" /></Form.Item>
+              <Form.Item name="effectiveFrom" rules={[{ required: true, message: '请选择生效日期' }]}><DatePicker allowClear /></Form.Item>
               <Button type="primary" htmlType="submit">保存</Button>
             </Form>
             <Form layout="inline" style={{ marginBottom: 12 }} onFinish={async (values: { admissionId: string; careItemId: string; quantity: string }) => {
@@ -91,7 +93,7 @@ export function Plans() {
               viewCode="care:plan:view"
               module="care"
               keyword={false}
-              columns={[{ title: '入住', dataIndex: 'admissionId' }, { title: '生效', dataIndex: 'effectiveFrom' }, { title: '状态', dataIndex: 'status' }]}
+              columns={[{ title: '入住', dataIndex: 'admissionId' }, { title: '生效', dataIndex: 'effectiveFrom', kind: 'date' }, { title: '状态', dataIndex: 'status', labels: { draft: '草稿', active: '生效中' } }]}
               fields={[]}
               actions={[{ label: '发布', perm: 'care:plan:edit', when: (row) => row.status !== 'active', run: (row) => apiSend('post', `/api/care/plans/${String(row.id)}/publish`) }]}
             />

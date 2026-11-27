@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Button, Input, Modal, Table, Tabs, message } from 'antd'
 import { useState } from 'react'
 import { apiGet, apiSend } from '../../api'
+import { showCell } from '../../components/display'
 import { Perm } from '../../components/Perm'
 
 const tabs = [
@@ -39,9 +40,27 @@ const labels: Record<string, string> = {
   receivable: '应收',
   received: '实收',
   billNo: '账单号',
+  billId: '账单',
+  admissionId: '入住',
   balance: '欠费',
+  unpaidAmount: '欠费',
   dueDate: '到期日',
   daysOverdue: '逾期天数',
+  ageDays: '逾期天数',
+  careLevelId: '护理等级',
+  deptId: '部门',
+  positionId: '岗位',
+}
+
+function reportCell(report: string, key: string, value: unknown) {
+  if (key === 'gender') return showCell(value, { dict: 'gender' })
+  if (key === 'status' && report === 'elders') return showCell(value, { dict: 'admission_status' })
+  if (key === 'status' && report === 'employees') return showCell(value, { dict: 'employee_status' })
+  if (key === 'statDate' || key === 'dueDate') return showCell(value, { kind: 'date' })
+  if (key === 'flowType') return showCell(value, { labels: { admit: '入院', discharge: '出院', leave: '请假' } })
+  if (key === 'kind') return showCell(value, { labels: { consult: '咨询', appointment: '预约', visit: '来访', receivable: '应收', received: '实收' } })
+  if (value == null || value === '') return '-'
+  return String(value)
 }
 
 function ReportTab({ kind }: { kind: string }) {
@@ -50,7 +69,11 @@ function ReportTab({ kind }: { kind: string }) {
     ...row,
     label: row.label ?? (Number(row.bedEnabled) === 0 ? '暂无启用床位' : undefined),
   }))
-  const columns = Object.keys(rows[0] ?? { label: '暂无数据' }).filter((key) => key !== 'rowId').map((key) => ({ title: labels[key] ?? key, dataIndex: key }))
+  const columns = Object.keys(rows[0] ?? { label: '暂无数据' }).filter((key) => key !== 'rowId').map((key) => ({
+    title: labels[key] ?? key,
+    dataIndex: key,
+    render: (value: unknown) => reportCell(kind, key, value),
+  }))
   return <Table rowKey={(_row, index) => String(index)} loading={query.isLoading} dataSource={rows} columns={columns} />
 }
 

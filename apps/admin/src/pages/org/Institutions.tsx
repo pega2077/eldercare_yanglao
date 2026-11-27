@@ -12,7 +12,7 @@ export function Institutions() {
       perm="org:institution:edit"
       viewCode="org:institution:view"
       module="org"
-      columns={[{ title: '编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'name' }, { title: '类型', dataIndex: 'orgType' }, { title: '状态', dataIndex: 'status' }]}
+      columns={[{ title: '编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'name' }, { title: '类型', dataIndex: 'orgType', labels: { group: '集团', institution: '机构' } }, { title: '状态', dataIndex: 'status', dict: 'org_status' }]}
       fields={[
         { name: 'code', label: '编码', required: true, when: 'create' },
         { name: 'name', label: '名称', required: true },

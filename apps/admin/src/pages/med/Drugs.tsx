@@ -11,7 +11,7 @@ export function Drugs() {
       perm="med:drug:edit"
       viewCode="med:drug:view"
       module="med"
-      columns={[{ title: '编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'name' }, { title: '单位', dataIndex: 'unit' }, { title: '警戒量', dataIndex: 'alertQty' }, { title: '状态', dataIndex: 'status' }]}
+      columns={[{ title: '编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'name' }, { title: '单位', dataIndex: 'unit' }, { title: '警戒量', dataIndex: 'alertQty' }, { title: '状态', dataIndex: 'status', dict: 'org_status' }]}
       fields={[
         { name: 'code', label: '编码', required: true },
         { name: 'name', label: '名称', required: true },

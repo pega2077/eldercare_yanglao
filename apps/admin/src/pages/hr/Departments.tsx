@@ -12,7 +12,7 @@ export function Departments() {
       perm="hr:department:edit"
       viewCode="hr:department:view"
       module="hr"
-      columns={[{ title: '编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'name' }, { title: '状态', dataIndex: 'status' }]}
+      columns={[{ title: '编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'name' }, { title: '状态', dataIndex: 'status', dict: 'org_status' }]}
       fields={[
         { name: 'code', label: '编码', required: true, when: 'create' },
         { name: 'name', label: '名称', required: true },
