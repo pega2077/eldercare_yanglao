@@ -1,6 +1,7 @@
 import { BIZ_PREFIX } from '@yanglao/shared'
 import { actor } from '../lib/context.js'
 import { ApiError, requireReason } from '../lib/errors.js'
+import { blocked, changed, removed } from '../lib/revise.js'
 import { addDays, parseDate } from '../lib/ids.js'
 import { getDb, rethrow, transaction, type Db } from '../repositories/db.js'
 import { assertOrgWritable } from './access.js'
@@ -92,20 +93,29 @@ export async function listAssessments() {
 export async function listScales() {
   return getDb().chkAssessScale.findMany({
     where: { deleted: false, OR: [{ orgId: null }, { orgId: org() }] },
-    include: { items: { orderBy: { sortNo: 'asc' } } },
+    include: { items: { where: { deleted: false }, orderBy: { sortNo: 'asc' } } },
   })
 }
 
-export async function saveScale(input: { id?: string; code: string; name: string; items: { itemNo: string; title: string; options?: unknown; scoreRule?: unknown }[] }) {
+export async function saveScale(input: { id?: string; version?: number; code: string; name: string; items: { itemNo: string; title: string; options?: unknown; scoreRule?: unknown }[] }) {
   return transaction(async (db) => {
-    const scale = input.id
-      ? await db.chkAssessScale.update({ where: { id: BigInt(input.id) }, data: { name: input.name, versionNo: { increment: 1 }, updatedBy: actor().userId } })
-      : await db.chkAssessScale.create({ data: { orgId: org(), code: input.code, name: input.name, status: 'enabled', createdBy: actor().userId } })
-    if (input.id) await db.chkAssessScaleItem.deleteMany({ where: { scaleId: scale.id } })
+    let scaleId: bigint
+    if (input.id) {
+      scaleId = BigInt(input.id)
+      const result = await db.chkAssessScale.updateMany({
+        where: { id: scaleId, version: Number(input.version ?? 0), deleted: false, OR: [{ orgId: null }, { orgId: org() }] },
+        data: { name: input.name, versionNo: { increment: 1 }, updatedBy: actor().userId, version: { increment: 1 } },
+      })
+      changed(result.count)
+      await db.chkAssessScaleItem.updateMany({ where: { scaleId, deleted: false }, data: { deleted: true } })
+    } else {
+      const created = await db.chkAssessScale.create({ data: { orgId: org(), code: input.code, name: input.name, status: 'enabled', createdBy: actor().userId } })
+      scaleId = created.id
+    }
     for (const [index, item] of input.items.entries()) {
       await db.chkAssessScaleItem.create({
         data: {
-          scaleId: scale.id,
+          scaleId,
           itemNo: item.itemNo,
           title: item.title,
           options: item.options ?? undefined,
@@ -114,8 +124,26 @@ export async function saveScale(input: { id?: string; code: string; name: string
         },
       })
     }
-    return scale
+    return db.chkAssessScale.findFirst({
+      where: { id: scaleId },
+      include: { items: { where: { deleted: false }, orderBy: { sortNo: 'asc' } } },
+    })
   })
+}
+
+export async function deleteScale(id: bigint) {
+  const current = await getDb().chkAssessScale.findFirst({ where: { id, deleted: false } })
+  if (!current) throw new ApiError(404, '量表不存在')
+  if (current.orgId == null) throw new ApiError(400, '系统量表不能删除')
+  if (current.orgId !== org()) throw new ApiError(403, '不能删除其他机构的量表')
+  const used = await getDb().chkAssessment.count({ where: { scaleId: id, deleted: false } })
+  blocked(used, '量表已被评估使用，不能删除')
+  const result = await getDb().chkAssessScale.updateMany({
+    where: { id, deleted: false },
+    data: { deleted: true, updatedBy: actor().userId },
+  })
+  removed(result.count)
+  await auditLog({ module: 'chk', action: 'delete', bizType: 'scale', bizId: id, summary: '删除量表' })
 }
 
 export async function createAssessment(input: { reservationId?: string; elderId: string; scaleId: string; answers?: unknown; totalScore?: string; resultLevel?: string; suggestedCareLevelId?: string; nextAssessDate?: string }) {

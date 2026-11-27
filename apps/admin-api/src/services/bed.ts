@@ -1,5 +1,6 @@
 import { actor } from '../lib/context.js'
 import { ApiError, requireReason } from '../lib/errors.js'
+import { blocked, changed, removed } from '../lib/revise.js'
 import { getDb, rethrow, transaction } from '../repositories/db.js'
 import { auditLog } from './audit.js'
 import { assertOrgWritable } from './access.js'
@@ -121,6 +122,132 @@ export async function createBed(input: { roomId: string; bedNo: string }) {
   } catch (error) {
     rethrow(error)
   }
+}
+
+export async function updateBuilding(id: bigint, version: number, input: { name?: string; sortNo?: number; status?: string }) {
+  const result = await getDb().bedBuilding.updateMany({
+    where: { id, orgId: org(), version, deleted: false },
+    data: { name: input.name, sortNo: input.sortNo, status: input.status, updatedBy: actor().userId, version: { increment: 1 } },
+  })
+  changed(result.count)
+  await auditLog({ module: 'bed', action: 'edit', bizType: 'building', bizId: id, summary: '更新楼栋' })
+  return getDb().bedBuilding.findFirst({ where: { id } })
+}
+
+export async function deleteBuilding(id: bigint) {
+  const used = await getDb().bedFloor.count({ where: { buildingId: id, deleted: false } })
+  blocked(used, '已有楼层的楼栋不可删除')
+  const result = await getDb().bedBuilding.updateMany({
+    where: { id, orgId: org(), deleted: false },
+    data: { deleted: true, updatedBy: actor().userId },
+  })
+  removed(result.count)
+  await auditLog({ module: 'bed', action: 'delete', bizType: 'building', bizId: id, summary: '删除楼栋' })
+}
+
+export async function updateFloor(id: bigint, version: number, input: { name?: string; sortNo?: number; status?: string }) {
+  const result = await getDb().bedFloor.updateMany({
+    where: { id, orgId: org(), version, deleted: false },
+    data: { name: input.name, sortNo: input.sortNo, status: input.status, updatedBy: actor().userId, version: { increment: 1 } },
+  })
+  changed(result.count)
+  await auditLog({ module: 'bed', action: 'edit', bizType: 'floor', bizId: id, summary: '更新楼层' })
+  return getDb().bedFloor.findFirst({ where: { id } })
+}
+
+export async function deleteFloor(id: bigint) {
+  const used = await getDb().bedRoom.count({ where: { floorId: id, deleted: false } })
+  blocked(used, '已有房间的楼层不可删除')
+  const result = await getDb().bedFloor.updateMany({
+    where: { id, orgId: org(), deleted: false },
+    data: { deleted: true, updatedBy: actor().userId },
+  })
+  removed(result.count)
+  await auditLog({ module: 'bed', action: 'delete', bizType: 'floor', bizId: id, summary: '删除楼层' })
+}
+
+export async function updateRoomType(id: bigint, version: number, input: { name?: string; bedCount?: number; areaSqm?: string; remark?: string; status?: string }) {
+  const result = await getDb().bedRoomType.updateMany({
+    where: { id, orgId: org(), version, deleted: false },
+    data: {
+      name: input.name,
+      bedCount: input.bedCount,
+      areaSqm: input.areaSqm,
+      remark: input.remark,
+      status: input.status,
+      updatedBy: actor().userId,
+      version: { increment: 1 },
+    },
+  })
+  changed(result.count)
+  await auditLog({ module: 'bed', action: 'edit', bizType: 'room-type', bizId: id, summary: '更新房型' })
+  return getDb().bedRoomType.findFirst({ where: { id } })
+}
+
+export async function deleteRoomType(id: bigint) {
+  const db = getDb()
+  const [rooms, reservations, standards] = await Promise.all([
+    db.bedRoom.count({ where: { roomTypeId: id, deleted: false } }),
+    db.chkReservation.count({ where: { intentRoomTypeId: id, deleted: false } }),
+    db.feeStandard.count({ where: { roomTypeId: id, deleted: false } }),
+  ])
+  blocked(rooms + reservations + standards, '房型已被使用，只能停用')
+  const result = await db.bedRoomType.updateMany({
+    where: { id, orgId: org(), deleted: false },
+    data: { deleted: true, updatedBy: actor().userId },
+  })
+  removed(result.count)
+  await auditLog({ module: 'bed', action: 'delete', bizType: 'room-type', bizId: id, summary: '删除房型' })
+}
+
+export async function updateRoom(id: bigint, version: number, input: { roomTypeId?: string | null; orientation?: string; status?: string }) {
+  const result = await getDb().bedRoom.updateMany({
+    where: { id, orgId: org(), version, deleted: false },
+    data: {
+      roomTypeId: input.roomTypeId ? BigInt(input.roomTypeId) : input.roomTypeId === null || input.roomTypeId === '' ? null : undefined,
+      orientation: input.orientation,
+      status: input.status,
+      updatedBy: actor().userId,
+      version: { increment: 1 },
+    },
+  })
+  changed(result.count)
+  await auditLog({ module: 'bed', action: 'edit', bizType: 'room', bizId: id, summary: '更新房间' })
+  return getDb().bedRoom.findFirst({ where: { id } })
+}
+
+export async function deleteRoom(id: bigint) {
+  const used = await getDb().bedBed.count({ where: { roomId: id, deleted: false } })
+  blocked(used, '已有床位的房间不可删除')
+  const result = await getDb().bedRoom.updateMany({
+    where: { id, orgId: org(), deleted: false },
+    data: { deleted: true, updatedBy: actor().userId },
+  })
+  removed(result.count)
+  await auditLog({ module: 'bed', action: 'delete', bizType: 'room', bizId: id, summary: '删除房间' })
+}
+
+export async function deleteBed(id: bigint) {
+  const db = getDb()
+  const bed = await db.bedBed.findFirst({ where: { id, orgId: org(), deleted: false } })
+  if (!bed) throw new ApiError(404, '床位不存在')
+  if (bed.status !== 'vacant') throw new ApiError(400, '床位已被使用，不能删除')
+  const [admissions, holds, changesFrom, changesTo, tasks, orders, events] = await Promise.all([
+    db.chkAdmission.count({ where: { bedId: id, deleted: false } }),
+    db.chkBedHold.count({ where: { bedId: id, deleted: false } }),
+    db.chkBedChange.count({ where: { fromBedId: id, deleted: false } }),
+    db.chkBedChange.count({ where: { toBedId: id, deleted: false } }),
+    db.careTask.count({ where: { bedId: id, deleted: false } }),
+    db.dietMealOrder.count({ where: { bedId: id, deleted: false } }),
+    db.aeEvent.count({ where: { bedId: id, deleted: false } }),
+  ])
+  blocked(admissions + holds + changesFrom + changesTo + tasks + orders + events, '床位已被使用，不能删除')
+  const result = await db.bedBed.updateMany({
+    where: { id, orgId: org(), deleted: false },
+    data: { deleted: true, updatedBy: actor().userId },
+  })
+  removed(result.count)
+  await auditLog({ module: 'bed', action: 'delete', bizType: 'bed', bizId: id, summary: '删除床位' })
 }
 
 export async function changeBedStatus(id: bigint, input: { version: number; status: string; reason?: string }) {

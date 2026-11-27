@@ -1,12 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, DatePicker, Form, Input, Select, Space, Table, Tabs, message } from 'antd'
+import { Button, DatePicker, Form, Input, Modal, Select, Space, Table, Tabs, message } from 'antd'
 import type { Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { apiGet, apiSend } from '../../api'
 import { readDate, showCell } from '../../components/display'
 
 interface Drug { id: string; name: string }
-interface Warehouse { id: string; name: string }
+interface Warehouse { id: string; name: string; whType: string; version: number }
 interface Stock { id: string; drugId: string; batchNo: string; qty: string; expireDate: string }
 interface Alert { drugName?: string; drugId?: string; batchNo?: string; qty?: string; expireDate?: string }
 
@@ -18,6 +18,8 @@ export function Stocks() {
   const expiry = useQuery({ queryKey: ['expiry'], queryFn: () => apiGet<Alert[]>('/api/med/alerts/expiry') })
   const quantity = useQuery({ queryKey: ['quantity'], queryFn: () => apiGet<Alert[]>('/api/med/alerts/quantity') })
   const [billId, setBillId] = useState('')
+  const [warehouse, setWarehouse] = useState<Warehouse | null>(null)
+  const [warehouseName, setWarehouseName] = useState('')
   async function refresh() {
     await client.invalidateQueries({ queryKey: ['stocks'] })
     await client.invalidateQueries({ queryKey: ['warehouses'] })
@@ -36,6 +38,48 @@ export function Stocks() {
         </Form.Item>
         <Button htmlType="submit">新增仓库</Button>
       </Form>
+      <Table
+        style={{ marginBottom: 16 }}
+        rowKey="id"
+        size="small"
+        pagination={false}
+        dataSource={warehouses.data ?? []}
+        columns={[
+          { title: '仓库', dataIndex: 'name' },
+          { title: '类型', dataIndex: 'whType', render: (value) => showCell(value, { dict: 'drug_wh_type' }) },
+          {
+            title: '操作',
+            dataIndex: 'id',
+            render: (_value, row) => (
+              <Space>
+                <Button size="small" onClick={() => { setWarehouse(row); setWarehouseName(row.name) }}>编辑</Button>
+                <Button size="small" danger onClick={async () => {
+                  try {
+                    await apiSend('delete', `/api/med/warehouses/${row.id}`)
+                    message.success('已删除')
+                    await refresh()
+                  } catch (error) {
+                    message.error(error instanceof Error ? error.message : '删除失败')
+                  }
+                }}>删除</Button>
+              </Space>
+            ),
+          },
+        ]}
+      />
+      <Modal title="编辑仓库" open={!!warehouse} onCancel={() => setWarehouse(null)} onOk={async () => {
+        if (!warehouse) return
+        try {
+          await apiSend('patch', `/api/med/warehouses/${warehouse.id}`, { version: warehouse.version, name: warehouseName })
+          message.success('已保存')
+          setWarehouse(null)
+          await refresh()
+        } catch (error) {
+          message.error(error instanceof Error ? error.message : '保存失败')
+        }
+      }}>
+        <Input value={warehouseName} onChange={(event) => setWarehouseName(event.target.value)} placeholder="仓库名称" />
+      </Modal>
       <Form layout="inline" style={{ marginBottom: 12 }} onFinish={async (values: { billType: string; toWarehouseId?: string; fromWarehouseId?: string; drugId: string; batchNo: string; expireDate: Dayjs; qty: string }) => {
         const row = await apiSend<{ id: string }>('post', '/api/med/stock-bills', {
           billType: values.billType,

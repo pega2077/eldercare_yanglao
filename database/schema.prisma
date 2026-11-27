@@ -302,7 +302,6 @@ model HrDepartment {
   deleted   Boolean  @default(false)
   version   Int      @default(0)
 
-  @@unique([orgId, code])
   @@index([parentId])
   @@map("hr_department")
 }
@@ -324,7 +323,6 @@ model HrPosition {
   deleted   Boolean  @default(false)
   version   Int      @default(0)
 
-  @@unique([orgId, code])
   @@map("hr_position")
 }
 
@@ -652,7 +650,6 @@ model EldExamItem {
   deleted   Boolean  @default(false)
   version   Int      @default(0)
 
-  @@unique([orgId, code])
   @@map("eld_exam_item")
 }
 
@@ -712,7 +709,6 @@ model BedBuilding {
   deleted   Boolean  @default(false)
   version   Int      @default(0)
 
-  @@unique([orgId, code])
   @@map("bed_building")
 }
 
@@ -738,7 +734,6 @@ model BedFloor {
   deleted   Boolean  @default(false)
   version   Int      @default(0)
 
-  @@unique([buildingId, code])
   @@index([orgId])
   @@map("bed_floor")
 }
@@ -787,7 +782,6 @@ model BedRoom {
   deleted   Boolean  @default(false)
   version   Int      @default(0)
 
-  @@unique([floorId, roomNo])
   @@index([orgId])
   @@map("bed_room")
 }
@@ -819,7 +813,6 @@ model BedBed {
   deleted   Boolean  @default(false)
   version   Int      @default(0)
 
-  @@unique([roomId, bedNo])
   @@index([orgId, status])
   @@map("bed_bed")
 }
@@ -907,8 +900,9 @@ model ChkAssessScaleItem {
   itemNo    String @map("item_no") @db.VarChar(16)
   title     String @db.VarChar(200)
   options   Json?
-  scoreRule Json?  @map("score_rule")
-  sortNo    Int    @default(0) @map("sort_no")
+  scoreRule Json?   @map("score_rule")
+  sortNo    Int     @default(0) @map("sort_no")
+  deleted   Boolean @default(false)
 
   scale ChkAssessScale @relation(fields: [scaleId], references: [id])
 
@@ -1146,7 +1140,6 @@ model CareLevel {
   deleted   Boolean  @default(false)
   version   Int      @default(0)
 
-  @@unique([orgId, code])
   @@map("care_level")
 }
 
@@ -1172,7 +1165,6 @@ model CareItem {
   deleted   Boolean  @default(false)
   version   Int      @default(0)
 
-  @@unique([orgId, code])
   @@map("care_item")
 }
 
@@ -1506,7 +1498,6 @@ model MedDrug {
   deleted   Boolean  @default(false)
   version   Int      @default(0)
 
-  @@unique([orgId, code])
   @@map("med_drug")
 }
 
@@ -1755,7 +1746,6 @@ model FeeItem {
   deleted   Boolean  @default(false)
   version   Int      @default(0)
 
-  @@unique([orgId, code])
   @@map("fee_item")
 }
 
@@ -2070,6 +2060,7 @@ model DietNutrient {
   nutrientName String  @map("nutrient_name") @db.VarChar(32)
   amount       Decimal @db.Decimal(10, 3)
   unit         String  @db.VarChar(16)
+  deleted      Boolean @default(false)
 
   dish DietDish @relation(fields: [dishId], references: [id])
 

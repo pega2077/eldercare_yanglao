@@ -18,12 +18,20 @@ export function Departments() {
         { name: 'name', label: '名称', required: true },
       ]}
       statusOptions={[{ value: 'enabled', label: '启用' }, { value: 'disabled', label: '停用' }]}
-      actions={[{
-        label: '停用',
-        perm: 'hr:department:edit',
-        when: (row) => row.status !== 'disabled',
-        run: (row) => apiSend('patch', `/api/hr/departments/${String(row.id)}`, { version: Number(row.version), status: 'disabled' }),
-      }]}
+      actions={[
+        {
+          label: '停用',
+          perm: 'hr:department:edit',
+          when: (row) => row.status !== 'disabled',
+          run: (row) => apiSend('patch', `/api/hr/departments/${String(row.id)}`, { version: Number(row.version), status: 'disabled' }),
+        },
+        {
+          label: '删除',
+          perm: 'hr:department:edit',
+          danger: true,
+          run: (row) => apiSend('delete', `/api/hr/departments/${String(row.id)}`),
+        },
+      ]}
     />
   )
 }

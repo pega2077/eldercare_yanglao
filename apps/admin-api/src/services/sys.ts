@@ -1,5 +1,6 @@
 import { actor } from '../lib/context.js'
 import { ApiError, requireReason } from '../lib/errors.js'
+import { changed, removed } from '../lib/revise.js'
 import { getDb, rethrow, transaction } from '../repositories/db.js'
 import { auditLog } from './audit.js'
 import { clearPermissionCache, invalidateUserPermissions } from './access.js'
@@ -250,4 +251,58 @@ export async function createDictItem(input: { typeId: string; itemCode: string; 
   })
   await auditLog({ module: 'sys', action: 'create', bizType: 'dict-item', bizId: row.id, summary: row.itemCode })
   return row
+}
+
+export async function updateDictType(id: bigint, version: number, input: { name?: string; remark?: string }) {
+  const current = await getDb().sysDictType.findFirst({ where: { id, deleted: false } })
+  if (!current) throw new ApiError(404, '字典不存在')
+  if (current.orgId != null && current.orgId !== actor().orgId) throw new ApiError(403, '不能修改其他机构的字典')
+  const result = await getDb().sysDictType.updateMany({
+    where: { id, version, deleted: false },
+    data: { name: input.name, remark: input.remark, updatedBy: actor().userId, version: { increment: 1 } },
+  })
+  changed(result.count)
+  await auditLog({ module: 'sys', action: 'edit', bizType: 'dict', bizId: id, summary: '更新字典类型' })
+  return getDb().sysDictType.findFirst({ where: { id } })
+}
+
+export async function deleteDictType(id: bigint) {
+  const current = await getDb().sysDictType.findFirst({ where: { id, deleted: false } })
+  if (!current) throw new ApiError(404, '字典不存在')
+  if (current.orgId == null) throw new ApiError(400, '系统字典不能删除')
+  if (current.orgId !== actor().orgId) throw new ApiError(403, '不能删除其他机构的字典')
+  const items = await getDb().sysDictItem.count({ where: { typeId: id, deleted: false } })
+  if (items > 0) throw new ApiError(400, '字典类型下仍有字典项，不能删除')
+  const result = await getDb().sysDictType.updateMany({
+    where: { id, deleted: false },
+    data: { deleted: true, updatedBy: actor().userId },
+  })
+  removed(result.count)
+  await auditLog({ module: 'sys', action: 'delete', bizType: 'dict', bizId: id, summary: '删除字典类型' })
+}
+
+export async function updateDictItem(id: bigint, version: number, input: { itemLabel?: string; sortNo?: number; status?: string }) {
+  const current = await getDb().sysDictItem.findFirst({ where: { id, deleted: false } })
+  if (!current) throw new ApiError(404, '字典项不存在')
+  if (current.orgId != null && current.orgId !== actor().orgId) throw new ApiError(403, '不能修改其他机构的字典项')
+  const result = await getDb().sysDictItem.updateMany({
+    where: { id, version, deleted: false },
+    data: { itemLabel: input.itemLabel, sortNo: input.sortNo, status: input.status, updatedBy: actor().userId, version: { increment: 1 } },
+  })
+  changed(result.count)
+  await auditLog({ module: 'sys', action: 'edit', bizType: 'dict-item', bizId: id, summary: '更新字典项' })
+  return getDb().sysDictItem.findFirst({ where: { id } })
+}
+
+export async function deleteDictItem(id: bigint) {
+  const current = await getDb().sysDictItem.findFirst({ where: { id, deleted: false } })
+  if (!current) throw new ApiError(404, '字典项不存在')
+  if (current.orgId == null) throw new ApiError(400, '系统字典不能删除')
+  if (current.orgId !== actor().orgId) throw new ApiError(403, '不能删除其他机构的字典项')
+  const result = await getDb().sysDictItem.updateMany({
+    where: { id, deleted: false },
+    data: { deleted: true, updatedBy: actor().userId },
+  })
+  removed(result.count)
+  await auditLog({ module: 'sys', action: 'delete', bizType: 'dict-item', bizId: id, summary: '删除字典项' })
 }

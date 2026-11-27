@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, DatePicker, Descriptions, Form, Input, Select, Switch, Table, Tabs, message } from 'antd'
+import { Button, DatePicker, Descriptions, Form, Input, Modal, Select, Space, Switch, Table, Tabs, message } from 'antd'
 import type { Dayjs } from 'dayjs'
 import { useParams } from 'react-router-dom'
+import { useState } from 'react'
 import { apiGet, apiSend } from '../../api'
 import { readDate, showCell } from '../../components/display'
 import { Perm } from '../../components/Perm'
@@ -11,9 +12,14 @@ interface Named { id: string; name?: string; title?: string; diagnosis?: string;
 interface Elder {
   archiveNo: string
   name: string
+  gender: string | null
   idCard: string | null
   phone: string | null
+  address: string | null
+  allergy: string | null
+  missingContactReason: string | null
   status: string
+  version: number
   contacts: Contact[]
   medicalRecords: { id: string; diagnosis: string; recordDate: string }[]
   prescriptions: { id: string; items: { drugName: string }[] }[]
@@ -29,6 +35,8 @@ export function ElderDetail() {
   const query = useQuery({ queryKey: ['elder', id], queryFn: () => apiGet<Elder>(`/api/elders/${id}`) })
   const items = useQuery({ queryKey: ['exam-items'], queryFn: () => apiGet<{ id: string; name: string; status: string }[]>('/api/eld/exam-items') })
   const elder = query.data
+  const [contact, setContact] = useState<Contact | null>(null)
+  const [contactForm] = Form.useForm<{ name: string; relation?: string; phone?: string; isEmergency?: boolean }>()
   async function refresh() {
     await client.invalidateQueries({ queryKey: ['elder', id] })
   }
@@ -43,10 +51,45 @@ export function ElderDetail() {
         <Descriptions.Item label="状态">{showCell(elder?.status, { dict: 'elder_status' })}</Descriptions.Item>
       </Descriptions>
       <Perm code="eld:profile:edit">
-        <Button style={{ marginTop: 12 }} onClick={async () => {
-          const full = await apiGet<{ idCard: string | null; phone: string | null }>(`/api/elders/${id}/sensitive`)
-          message.info(`证件 ${full.idCard ?? ''} 电话 ${full.phone ?? ''}`)
-        }}>查看全文</Button>
+        <Space style={{ marginTop: 12 }}>
+          <Button onClick={async () => {
+            const full = await apiGet<{ idCard: string | null; phone: string | null }>(`/api/elders/${id}/sensitive`)
+            message.info(`证件 ${full.idCard ?? ''} 电话 ${full.phone ?? ''}`)
+          }}>查看全文</Button>
+        </Space>
+        <Form
+          key={elder?.version ?? 'elder'}
+          layout="inline"
+          style={{ marginTop: 12 }}
+          initialValues={{
+            name: elder?.name,
+            gender: elder?.gender ?? undefined,
+            address: elder?.address ?? undefined,
+            allergy: elder?.allergy ?? undefined,
+            missingContactReason: elder?.missingContactReason ?? undefined,
+          }}
+          onFinish={async (values: { name: string; gender?: string; phone?: string; address?: string; allergy?: string; missingContactReason?: string }) => {
+            try {
+              const payload: Record<string, unknown> = { ...values, version: elder?.version ?? 0 }
+              if (!values.phone) delete payload.phone
+              await apiSend('patch', `/api/elders/${id}`, payload)
+              message.success('已保存档案')
+              await refresh()
+            } catch (error) {
+              message.error(error instanceof Error ? error.message : '保存失败')
+            }
+          }}
+        >
+          <Form.Item name="name" rules={[{ required: true, message: '请填写姓名' }]}><Input placeholder="姓名" /></Form.Item>
+          <Form.Item name="gender">
+            <Select allowClear style={{ width: 100 }} placeholder="性别" options={[{ value: 'male', label: '男' }, { value: 'female', label: '女' }]} />
+          </Form.Item>
+          <Form.Item name="phone"><Input placeholder="新电话，留空不改" /></Form.Item>
+          <Form.Item name="address"><Input placeholder="地址" /></Form.Item>
+          <Form.Item name="allergy"><Input placeholder="过敏史" /></Form.Item>
+          <Form.Item name="missingContactReason"><Input placeholder="待补原因" /></Form.Item>
+          <Button type="primary" htmlType="submit">保存基本信息</Button>
+        </Form>
       </Perm>
       <Tabs
         style={{ marginTop: 16 }}
@@ -69,7 +112,36 @@ export function ElderDetail() {
                     <Button htmlType="submit" type="primary">添加</Button>
                   </Form>
                 </Perm>
-                <Table rowKey="id" dataSource={elder?.contacts ?? []} pagination={false} columns={[{ title: '姓名', dataIndex: 'name' }, { title: '关系', dataIndex: 'relation' }, { title: '电话', dataIndex: 'phone' }]} />
+                <Table
+                  rowKey="id"
+                  dataSource={elder?.contacts ?? []}
+                  pagination={false}
+                  columns={[
+                    { title: '姓名', dataIndex: 'name' },
+                    { title: '关系', dataIndex: 'relation' },
+                    { title: '电话', dataIndex: 'phone' },
+                    {
+                      title: '操作',
+                      dataIndex: 'id',
+                      render: (_value, row) => (
+                        <Perm code="eld:profile:edit">
+                          <Space>
+                            <Button size="small" onClick={() => { setContact(row); contactForm.setFieldsValue({ name: row.name, relation: row.relation ?? undefined, isEmergency: row.isEmergency }) }}>编辑</Button>
+                            <Button size="small" danger onClick={async () => {
+                              try {
+                                await apiSend('delete', `/api/elders/${id}/contacts/${row.id}`)
+                                message.success('已删除联系人')
+                                await refresh()
+                              } catch (error) {
+                                message.error(error instanceof Error ? error.message : '删除失败')
+                              }
+                            }}>删除</Button>
+                          </Space>
+                        </Perm>
+                      ),
+                    },
+                  ]}
+                />
               </>
             ),
           },
@@ -173,6 +245,39 @@ export function ElderDetail() {
           },
         ]}
       />
+      <Modal
+        title="编辑联系人"
+        open={!!contact}
+        onCancel={() => setContact(null)}
+        onOk={() => contactForm.submit()}
+      >
+        <Form
+          form={contactForm}
+          layout="vertical"
+          onFinish={async (values: { name: string; relation?: string; phone?: string; isEmergency?: boolean }) => {
+            if (!contact) return
+            try {
+              await apiSend('patch', `/api/elders/${id}/contacts`, {
+                id: contact.id,
+                name: values.name,
+                relation: values.relation,
+                ...(values.phone ? { phone: values.phone } : {}),
+                isEmergency: values.isEmergency,
+              })
+              message.success('已保存联系人')
+              setContact(null)
+              await refresh()
+            } catch (error) {
+              message.error(error instanceof Error ? error.message : '保存失败')
+            }
+          }}
+        >
+          <Form.Item name="name" label="姓名" rules={[{ required: true, message: '请填写姓名' }]}><Input /></Form.Item>
+          <Form.Item name="relation" label="关系"><Input /></Form.Item>
+          <Form.Item name="phone" label="电话"><Input placeholder="留空则不修改" /></Form.Item>
+          <Form.Item name="isEmergency" label="紧急联系人" valuePropName="checked"><Switch /></Form.Item>
+        </Form>
+      </Modal>
     </div>
   )
 }

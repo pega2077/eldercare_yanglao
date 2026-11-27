@@ -368,4 +368,66 @@ describe('acceptance', () => {
     expect(reopened.status).toBe(200)
     expect((await prisma.aeEvent.findFirstOrThrow({ where: { id: BigInt(id) } })).status).toBe('following')
   })
+
+  it('主数据改名后列表可见，删除后仍留在库中', async () => {
+    const stamp = Date.now().toString(36)
+    const created = await request(app).post('/api/hr/departments').set(auth(token, demoId)).send({ code: `D${stamp}`, name: '原部门' })
+    expect(created.status).toBe(200)
+    const id = created.body.data.id as string
+    const renamed = await request(app).patch(`/api/hr/departments/${id}`).set(auth(token, demoId)).send({
+      version: created.body.data.version,
+      name: '新部门',
+    })
+    expect(renamed.status).toBe(200)
+    const listed = await request(app).get('/api/hr/departments').set(auth(token, demoId))
+    expect(listed.body.data).toEqual(expect.arrayContaining([expect.objectContaining({ id, name: '新部门' })]))
+    const removed = await request(app).delete(`/api/hr/departments/${id}`).set(auth(token, demoId))
+    expect(removed.status).toBe(200)
+    const after = await request(app).get('/api/hr/departments').set(auth(token, demoId))
+    expect((after.body.data as { id: string }[]).some((row) => row.id === id)).toBe(false)
+    const stored = await prisma.hrDepartment.findFirst({ where: { id: BigInt(id) } })
+    expect(stored?.deleted).toBe(true)
+    const again = await request(app).post('/api/hr/departments').set(auth(token, demoId)).send({ code: `D${stamp}`, name: '复用编码' })
+    expect(again.status).toBe(200)
+  })
+
+  it('已被员工引用的岗位不能删除', async () => {
+    const stamp = Date.now().toString(36)
+    const position = await request(app).post('/api/hr/positions').set(auth(token, demoId)).send({ code: `P${stamp}`, name: '护理员' })
+    expect(position.status).toBe(200)
+    const hired = await request(app).post('/api/hr/employees').set(auth(token, demoId)).send({
+      empNo: `E${stamp}`,
+      name: '引用员工',
+      positionId: position.body.data.id,
+    })
+    expect(hired.status).toBe(200)
+    const removed = await request(app).delete(`/api/hr/positions/${position.body.data.id}`).set(auth(token, demoId))
+    expect(removed.status).toBe(400)
+    expect(removed.body.message).toBe('岗位已被员工引用，只能停用')
+  })
+
+  it('再次保存菜品后旧营养仍在且已删除', async () => {
+    const stamp = Date.now().toString(36)
+    const created = await request(app).post('/api/diet/dishes').set(auth(token, demoId)).send({
+      name: `粥${stamp}`,
+      nutrients: [{ nutrientName: '能量', amount: '1', unit: 'kcal' }],
+    })
+    expect(created.status).toBe(200)
+    const id = created.body.data.id as string
+    const saved = await request(app).post('/api/diet/dishes').set(auth(token, demoId)).send({
+      id,
+      version: created.body.data.version,
+      name: `粥${stamp}`,
+      nutrients: [{ nutrientName: '蛋白质', amount: '2', unit: 'g' }],
+    })
+    expect(saved.status).toBe(200)
+    const rows = await prisma.dietNutrient.findMany({ where: { dishId: BigInt(id) } })
+    expect(rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ nutrientName: '能量', deleted: true }),
+      expect.objectContaining({ nutrientName: '蛋白质', deleted: false }),
+    ]))
+    const listed = await request(app).get('/api/diet/dishes').set(auth(token, demoId))
+    const dish = (listed.body.data as { id: string; nutrients: { nutrientName: string }[] }[]).find((row) => row.id === id)
+    expect(dish?.nutrients.map((item) => item.nutrientName)).toEqual(['蛋白质'])
+  })
 })

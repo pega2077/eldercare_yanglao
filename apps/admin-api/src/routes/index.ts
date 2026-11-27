@@ -94,7 +94,17 @@ guarded.get('/sys/logs', requirePermission('sys:log:view'), validate(z.object({ 
 }))
 guarded.get('/sys/dicts/types', requirePermission('sys:user:edit'), asyncHandler(async (_req, res) => ok(res, await sys.listDictTypes())))
 guarded.post('/sys/dicts/types', requirePermission('sys:user:edit'), asyncHandler(async (req, res) => ok(res, await sys.createDictType(req.body))))
+guarded.patch('/sys/dicts/types/:id', requirePermission('sys:user:edit'), asyncHandler(async (req, res) => ok(res, await sys.updateDictType(toId(req.params.id), Number(req.body.version), req.body))))
+guarded.delete('/sys/dicts/types/:id', requirePermission('sys:user:edit'), asyncHandler(async (req, res) => {
+  await sys.deleteDictType(toId(req.params.id))
+  ok(res, true)
+}))
 guarded.post('/sys/dicts/items', requirePermission('sys:user:edit'), asyncHandler(async (req, res) => ok(res, await sys.createDictItem(req.body))))
+guarded.patch('/sys/dicts/items/:id', requirePermission('sys:user:edit'), asyncHandler(async (req, res) => ok(res, await sys.updateDictItem(toId(req.params.id), Number(req.body.version), req.body))))
+guarded.delete('/sys/dicts/items/:id', requirePermission('sys:user:edit'), asyncHandler(async (req, res) => {
+  await sys.deleteDictItem(toId(req.params.id))
+  ok(res, true)
+}))
 guarded.get('/sys/dicts/items', requirePermission('sys:user:edit'), asyncHandler(async (_req, res) => ok(res, await sys.listDictTypes())))
 
 guarded.post('/sys/attachments', upload.single('file'), asyncHandler(async (req, res) => {
@@ -128,6 +138,10 @@ guarded.post('/sys/attachments', upload.single('file'), asyncHandler(async (req,
 guarded.get('/hr/departments', requirePermission('hr:department:view'), asyncHandler(async (_req, res) => ok(res, await hr.listDepartments())))
 guarded.post('/hr/departments', requirePermission('hr:department:edit'), asyncHandler(async (req, res) => ok(res, await hr.createDepartment(req.body))))
 guarded.patch('/hr/departments/:id', requirePermission('hr:department:edit'), asyncHandler(async (req, res) => ok(res, await hr.updateDepartment(toId(req.params.id), Number(req.body.version), req.body))))
+guarded.delete('/hr/departments/:id', requirePermission('hr:department:edit'), asyncHandler(async (req, res) => {
+  await hr.deleteDepartment(toId(req.params.id))
+  ok(res, true)
+}))
 guarded.get('/hr/positions', requirePermission('hr:position:view'), asyncHandler(async (_req, res) => ok(res, await hr.listPositions())))
 guarded.post('/hr/positions', requirePermission('hr:position:edit'), asyncHandler(async (req, res) => ok(res, await hr.createPosition(req.body))))
 guarded.patch('/hr/positions/:id', requirePermission('hr:position:edit'), asyncHandler(async (req, res) => ok(res, await hr.updatePosition(toId(req.params.id), Number(req.body.version), req.body))))
@@ -144,14 +158,38 @@ guarded.patch('/hr/employees/:id', requirePermission('hr:employee:edit'), asyncH
 
 guarded.get('/bed/buildings', requirePermission('bed:setting:view'), asyncHandler(async (_req, res) => ok(res, await bed.listBuildings())))
 guarded.post('/bed/buildings', requirePermission('bed:setting:edit'), asyncHandler(async (req, res) => ok(res, await bed.createBuilding(req.body))))
+guarded.patch('/bed/buildings/:id', requirePermission('bed:setting:edit'), asyncHandler(async (req, res) => ok(res, await bed.updateBuilding(toId(req.params.id), Number(req.body.version), req.body))))
+guarded.delete('/bed/buildings/:id', requirePermission('bed:setting:edit'), asyncHandler(async (req, res) => {
+  await bed.deleteBuilding(toId(req.params.id))
+  ok(res, true)
+}))
 guarded.get('/bed/floors', requirePermission('bed:setting:view'), asyncHandler(async (req, res) => ok(res, await bed.listFloors(typeof req.query.buildingId === 'string' ? req.query.buildingId : undefined))))
 guarded.post('/bed/floors', requirePermission('bed:setting:edit'), asyncHandler(async (req, res) => ok(res, await bed.createFloor(req.body))))
+guarded.patch('/bed/floors/:id', requirePermission('bed:setting:edit'), asyncHandler(async (req, res) => ok(res, await bed.updateFloor(toId(req.params.id), Number(req.body.version), req.body))))
+guarded.delete('/bed/floors/:id', requirePermission('bed:setting:edit'), asyncHandler(async (req, res) => {
+  await bed.deleteFloor(toId(req.params.id))
+  ok(res, true)
+}))
 guarded.get('/bed/room-types', requirePermission('bed:setting:view'), asyncHandler(async (_req, res) => ok(res, await bed.listRoomTypes())))
 guarded.post('/bed/room-types', requirePermission('bed:setting:edit'), asyncHandler(async (req, res) => ok(res, await bed.createRoomType(req.body))))
+guarded.patch('/bed/room-types/:id', requirePermission('bed:setting:edit'), asyncHandler(async (req, res) => ok(res, await bed.updateRoomType(toId(req.params.id), Number(req.body.version), req.body))))
+guarded.delete('/bed/room-types/:id', requirePermission('bed:setting:edit'), asyncHandler(async (req, res) => {
+  await bed.deleteRoomType(toId(req.params.id))
+  ok(res, true)
+}))
 guarded.get('/bed/rooms', requirePermission('bed:setting:view'), asyncHandler(async (req, res) => ok(res, await bed.listRooms(typeof req.query.floorId === 'string' ? req.query.floorId : undefined))))
 guarded.post('/bed/rooms', requirePermission('bed:setting:edit'), asyncHandler(async (req, res) => ok(res, await bed.createRoom(req.body))))
+guarded.patch('/bed/rooms/:id', requirePermission('bed:setting:edit'), asyncHandler(async (req, res) => ok(res, await bed.updateRoom(toId(req.params.id), Number(req.body.version), req.body))))
+guarded.delete('/bed/rooms/:id', requirePermission('bed:setting:edit'), asyncHandler(async (req, res) => {
+  await bed.deleteRoom(toId(req.params.id))
+  ok(res, true)
+}))
 guarded.get('/bed/beds', requirePermission('bed:setting:view'), asyncHandler(async (req, res) => ok(res, await bed.listBeds(typeof req.query.roomId === 'string' ? req.query.roomId : undefined))))
 guarded.post('/bed/beds', requirePermission('bed:setting:edit'), asyncHandler(async (req, res) => ok(res, await bed.createBed(req.body))))
+guarded.delete('/bed/beds/:id', requirePermission('bed:setting:edit'), asyncHandler(async (req, res) => {
+  await bed.deleteBed(toId(req.params.id))
+  ok(res, true)
+}))
 guarded.post('/bed/beds/:id/status', requirePermission('bed:status:change'), asyncHandler(async (req, res) => ok(res, await bed.changeBedStatus(toId(req.params.id), req.body))))
 guarded.get('/bed/board', requirePermission('bed:board:view'), asyncHandler(async (_req, res) => ok(res, await bed.bedBoard())))
 
@@ -178,6 +216,11 @@ guarded.post('/elders/:elderId/prescriptions/:id/stop', requirePermission('eld:m
 guarded.post('/elders/:id/life-events', requirePermission('eld:profile:edit'), asyncHandler(async (req, res) => ok(res, await elder.addLifeEvent(toId(req.params.id), req.body))))
 guarded.get('/eld/exam-items', requirePermission('eld:exam:view'), asyncHandler(async (_req, res) => ok(res, await elder.listExamItems())))
 guarded.post('/eld/exam-items', requirePermission('eld:exam:edit'), asyncHandler(async (req, res) => ok(res, await elder.createExamItem(req.body))))
+guarded.patch('/eld/exam-items/:id', requirePermission('eld:exam:edit'), asyncHandler(async (req, res) => ok(res, await elder.updateExamItem(toId(req.params.id), Number(req.body.version), req.body))))
+guarded.delete('/eld/exam-items/:id', requirePermission('eld:exam:edit'), asyncHandler(async (req, res) => {
+  await elder.deleteExamItem(toId(req.params.id))
+  ok(res, true)
+}))
 guarded.post('/eld/exam-items/:id/disable', requirePermission('eld:exam:edit'), asyncHandler(async (req, res) => {
   await elder.disableExamItem(toId(req.params.id))
   ok(res, true)
@@ -232,6 +275,10 @@ guarded.post('/chk/reservations/:id/cancel', requirePermission('chk:reservation:
 }))
 guarded.get('/chk/scales', requirePermission('chk:assess:view'), asyncHandler(async (_req, res) => ok(res, await chk.listScales())))
 guarded.post('/chk/scales', requirePermission('chk:assess:edit'), asyncHandler(async (req, res) => ok(res, await chk.saveScale(req.body))))
+guarded.delete('/chk/scales/:id', requirePermission('chk:assess:edit'), asyncHandler(async (req, res) => {
+  await chk.deleteScale(toId(req.params.id))
+  ok(res, true)
+}))
 guarded.get('/chk/assessments', requirePermission('chk:assess:view'), asyncHandler(async (_req, res) => ok(res, await chk.listAssessments())))
 guarded.post('/chk/assessments', requirePermission('chk:assess:create'), asyncHandler(async (req, res) => ok(res, await chk.createAssessment(req.body))))
 guarded.post('/chk/assessments/:id/confirm', requirePermission('chk:assess:edit'), asyncHandler(async (req, res) => {
@@ -255,6 +302,11 @@ guarded.post('/chk/admissions/:id/discharge', requirePermission('chk:discharge:c
 
 guarded.get('/fee/items', requirePermission('fee:item:view'), asyncHandler(async (_req, res) => ok(res, await fee.listItems())))
 guarded.post('/fee/items', requirePermission('fee:item:edit'), asyncHandler(async (req, res) => ok(res, await fee.createItem(req.body))))
+guarded.patch('/fee/items/:id', requirePermission('fee:item:edit'), asyncHandler(async (req, res) => ok(res, await fee.updateItem(toId(req.params.id), Number(req.body.version), req.body))))
+guarded.delete('/fee/items/:id', requirePermission('fee:item:edit'), asyncHandler(async (req, res) => {
+  await fee.deleteItem(toId(req.params.id))
+  ok(res, true)
+}))
 guarded.get('/fee/standards', requirePermission('fee:item:view'), asyncHandler(async (req, res) => ok(res, await fee.listStandards(typeof req.query.feeItemId === 'string' ? req.query.feeItemId : undefined))))
 guarded.post('/fee/standards', requirePermission('fee:item:edit'), asyncHandler(async (req, res) => ok(res, await fee.createStandard(req.body))))
 guarded.get('/fee/deposits', requirePermission('fee:deposit:view'), asyncHandler(async (_req, res) => ok(res, await fee.listDeposits())))
@@ -286,10 +338,25 @@ guarded.post('/fee/settlements', requirePermission('fee:settle:create'), asyncHa
 
 guarded.get('/care/levels', requirePermission('care:plan:edit'), asyncHandler(async (_req, res) => ok(res, await care.listLevels())))
 guarded.post('/care/levels', requirePermission('care:plan:edit'), asyncHandler(async (req, res) => ok(res, await care.saveLevel(req.body))))
+guarded.patch('/care/levels/:id', requirePermission('care:plan:edit'), asyncHandler(async (req, res) => ok(res, await care.updateLevel(toId(req.params.id), Number(req.body.version), req.body))))
+guarded.delete('/care/levels/:id', requirePermission('care:plan:edit'), asyncHandler(async (req, res) => {
+  await care.deleteLevel(toId(req.params.id))
+  ok(res, true)
+}))
 guarded.get('/care/items', requirePermission('care:plan:edit'), asyncHandler(async (_req, res) => ok(res, await care.listItems())))
 guarded.post('/care/items', requirePermission('care:plan:edit'), asyncHandler(async (req, res) => ok(res, await care.saveItem(req.body))))
+guarded.patch('/care/items/:id', requirePermission('care:plan:edit'), asyncHandler(async (req, res) => ok(res, await care.updateItem(toId(req.params.id), Number(req.body.version), req.body))))
+guarded.delete('/care/items/:id', requirePermission('care:plan:edit'), asyncHandler(async (req, res) => {
+  await care.deleteItem(toId(req.params.id))
+  ok(res, true)
+}))
 guarded.get('/care/shifts', requirePermission('care:schedule:view'), asyncHandler(async (_req, res) => ok(res, await care.listShifts())))
 guarded.post('/care/shifts', requirePermission('care:schedule:edit'), asyncHandler(async (req, res) => ok(res, await care.saveShift(req.body))))
+guarded.patch('/care/shifts/:id', requirePermission('care:schedule:edit'), asyncHandler(async (req, res) => ok(res, await care.updateShift(toId(req.params.id), Number(req.body.version), req.body))))
+guarded.delete('/care/shifts/:id', requirePermission('care:schedule:edit'), asyncHandler(async (req, res) => {
+  await care.deleteShift(toId(req.params.id))
+  ok(res, true)
+}))
 guarded.get('/care/schedules', requirePermission('care:schedule:view'), asyncHandler(async (req, res) => ok(res, await care.listSchedules(typeof req.query.date === 'string' ? req.query.date : undefined))))
 guarded.post('/care/schedules', requirePermission('care:schedule:edit'), asyncHandler(async (req, res) => ok(res, await care.createSchedule(req.body))))
 guarded.post('/care/schedules/:id/substitute', requirePermission('care:schedule:edit'), asyncHandler(async (req, res) => {
@@ -334,8 +401,18 @@ guarded.post('/care/handovers/:id/confirm', requirePermission('care:handover:edi
 
 guarded.get('/med/drugs', requirePermission('med:drug:view'), asyncHandler(async (_req, res) => ok(res, await med.listDrugs())))
 guarded.post('/med/drugs', requirePermission('med:drug:edit'), asyncHandler(async (req, res) => ok(res, await med.saveDrug(req.body))))
+guarded.patch('/med/drugs/:id', requirePermission('med:drug:edit'), asyncHandler(async (req, res) => ok(res, await med.updateDrug(toId(req.params.id), Number(req.body.version), req.body))))
+guarded.delete('/med/drugs/:id', requirePermission('med:drug:edit'), asyncHandler(async (req, res) => {
+  await med.deleteDrug(toId(req.params.id))
+  ok(res, true)
+}))
 guarded.get('/med/warehouses', requirePermission('med:stock:view'), asyncHandler(async (_req, res) => ok(res, await med.listWarehouses())))
 guarded.post('/med/warehouses', requirePermission('med:stock:edit'), asyncHandler(async (req, res) => ok(res, await med.saveWarehouse(req.body))))
+guarded.patch('/med/warehouses/:id', requirePermission('med:stock:edit'), asyncHandler(async (req, res) => ok(res, await med.updateWarehouse(toId(req.params.id), Number(req.body.version), req.body))))
+guarded.delete('/med/warehouses/:id', requirePermission('med:stock:edit'), asyncHandler(async (req, res) => {
+  await med.deleteWarehouse(toId(req.params.id))
+  ok(res, true)
+}))
 guarded.get('/med/stocks', requirePermission('med:stock:view'), asyncHandler(async (_req, res) => ok(res, await med.listStocks())))
 guarded.post('/med/stock-bills', requirePermission('med:stock:create'), asyncHandler(async (req, res) => ok(res, await med.createStockBill(req.body))))
 guarded.post('/med/stock-bills/:id/confirm', requirePermission('med:stock:edit'), asyncHandler(async (req, res) => {
@@ -361,6 +438,11 @@ guarded.get('/med/alerts/quantity', requirePermission('med:stock:view'), asyncHa
 
 guarded.get('/diet/dishes', requirePermission('diet:dish:view'), asyncHandler(async (_req, res) => ok(res, await diet.listDishes())))
 guarded.post('/diet/dishes', requirePermission('diet:dish:edit'), asyncHandler(async (req, res) => ok(res, await diet.saveDish(req.body))))
+guarded.patch('/diet/dishes/:id', requirePermission('diet:dish:edit'), asyncHandler(async (req, res) => ok(res, await diet.updateDish(toId(req.params.id), Number(req.body.version), req.body))))
+guarded.delete('/diet/dishes/:id', requirePermission('diet:dish:edit'), asyncHandler(async (req, res) => {
+  await diet.deleteDish(toId(req.params.id))
+  ok(res, true)
+}))
 guarded.get('/diet/menus', requirePermission('diet:menu:view'), asyncHandler(async (req, res) => ok(res, await diet.listMenus(typeof req.query.date === 'string' ? req.query.date : undefined))))
 guarded.post('/diet/menus', requirePermission('diet:menu:edit'), asyncHandler(async (req, res) => ok(res, await diet.saveMenu(req.body))))
 guarded.post('/diet/menus/:id/publish', requirePermission('diet:menu:edit'), asyncHandler(async (req, res) => {
@@ -380,6 +462,11 @@ guarded.get('/diet/intake', requirePermission('diet:plan:view'), asyncHandler(as
 
 guarded.get('/ae/types', requirePermission('ae:type:view'), asyncHandler(async (_req, res) => ok(res, await ae.listTypes())))
 guarded.post('/ae/types', requirePermission('ae:type:edit'), asyncHandler(async (req, res) => ok(res, await ae.saveType(req.body))))
+guarded.patch('/ae/types/:id', requirePermission('ae:type:edit'), asyncHandler(async (req, res) => ok(res, await ae.updateType(toId(req.params.id), Number(req.body.version), req.body))))
+guarded.delete('/ae/types/:id', requirePermission('ae:type:edit'), asyncHandler(async (req, res) => {
+  await ae.deleteType(toId(req.params.id))
+  ok(res, true)
+}))
 guarded.get('/ae/events', requirePermission('ae:event:view'), validate(z.object({ query: pageQuery.extend({ status: z.string().optional() }) })), asyncHandler(async (_req, res) => {
   const input = res.locals.input as { query: { page: number; pageSize: number; status?: string } }
   ok(res, await ae.listEvents(input.query))

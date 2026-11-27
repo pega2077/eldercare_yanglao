@@ -52,3 +52,48 @@ create unique index uq_bill_period
 create unique index uq_care_record_once
   on care_record (task_id)
   where deleted = false and corrects_id is null;
+
+-- 可软删除的主数据编码，只在未删除行上唯一
+create unique index uq_hr_department_code
+  on hr_department (org_id, code)
+  where deleted = false;
+
+create unique index uq_hr_position_code
+  on hr_position (org_id, code)
+  where deleted = false;
+
+create unique index uq_eld_exam_item_code
+  on eld_exam_item (org_id, code)
+  where deleted = false;
+
+create unique index uq_bed_building_code
+  on bed_building (org_id, code)
+  where deleted = false;
+
+create unique index uq_bed_floor_code
+  on bed_floor (building_id, code)
+  where deleted = false;
+
+create unique index uq_bed_room_no
+  on bed_room (floor_id, room_no)
+  where deleted = false;
+
+create unique index uq_bed_bed_no
+  on bed_bed (room_id, bed_no)
+  where deleted = false;
+
+create unique index uq_care_level_code
+  on care_level (org_id, code)
+  where deleted = false;
+
+create unique index uq_care_item_code
+  on care_item (org_id, code)
+  where deleted = false;
+
+create unique index uq_med_drug_code
+  on med_drug (org_id, code)
+  where deleted = false;
+
+create unique index uq_fee_item_code
+  on fee_item (org_id, code)
+  where deleted = false;

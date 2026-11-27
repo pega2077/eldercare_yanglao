@@ -1,5 +1,6 @@
 import { actor } from '../lib/context.js'
 import { ApiError, requireReason } from '../lib/errors.js'
+import { blocked, changed, removed } from '../lib/revise.js'
 import { addDays, parseDate } from '../lib/ids.js'
 import { getDb, rethrow, transaction } from '../repositories/db.js'
 import { assertOrgWritable } from './access.js'
@@ -15,10 +16,37 @@ export async function listLevels() {
   return getDb().careLevel.findMany({ where: { orgId: org(), deleted: false }, orderBy: { sortNo: 'asc' } })
 }
 
-export async function saveLevel(input: { id?: string; code: string; name: string; description?: string; sortNo?: number; status?: string }) {
-  if (input.id) {
-    return getDb().careLevel.update({ where: { id: BigInt(input.id) }, data: { name: input.name, description: input.description, sortNo: input.sortNo, status: input.status, updatedBy: actor().userId } })
-  }
+export async function updateLevel(id: bigint, version: number, input: { name?: string; description?: string; sortNo?: number; status?: string }) {
+  const result = await getDb().careLevel.updateMany({
+    where: { id, orgId: org(), version, deleted: false },
+    data: { name: input.name, description: input.description, sortNo: input.sortNo, status: input.status, updatedBy: actor().userId, version: { increment: 1 } },
+  })
+  changed(result.count)
+  await auditLog({ module: 'care', action: 'edit', bizType: 'level', bizId: id, summary: '更新护理等级' })
+  return getDb().careLevel.findFirst({ where: { id } })
+}
+
+export async function deleteLevel(id: bigint) {
+  const db = getDb()
+  const [elders, assessments, admissions, contracts, plans, standards] = await Promise.all([
+    db.eldElder.count({ where: { careLevelId: id, deleted: false } }),
+    db.chkAssessment.count({ where: { suggestedCareLevelId: id, deleted: false } }),
+    db.chkAdmission.count({ where: { careLevelId: id, deleted: false } }),
+    db.chkContract.count({ where: { careLevelId: id, deleted: false } }),
+    db.carePlan.count({ where: { careLevelId: id, deleted: false } }),
+    db.feeStandard.count({ where: { careLevelId: id, deleted: false } }),
+  ])
+  blocked(elders + assessments + admissions + contracts + plans + standards, '护理等级已被使用，只能停用')
+  const result = await db.careLevel.updateMany({
+    where: { id, orgId: org(), deleted: false },
+    data: { deleted: true, updatedBy: actor().userId },
+  })
+  removed(result.count)
+  await auditLog({ module: 'care', action: 'delete', bizType: 'level', bizId: id, summary: '删除护理等级' })
+}
+
+export async function saveLevel(input: { id?: string; version?: number; code: string; name: string; description?: string; sortNo?: number; status?: string }) {
+  if (input.id) return updateLevel(BigInt(input.id), Number(input.version ?? 0), input)
   try {
     return await getDb().careLevel.create({ data: { orgId: org(), code: input.code, name: input.name, description: input.description, sortNo: input.sortNo ?? 0, status: 'enabled', createdBy: actor().userId } })
   } catch (error) {
@@ -30,19 +58,56 @@ export async function listItems() {
   return getDb().careItem.findMany({ where: { orgId: org(), deleted: false }, orderBy: { code: 'asc' } })
 }
 
-export async function saveItem(input: { id?: string; code: string; name: string; category?: string; defaultFrequency?: string; chargeable?: boolean; feeItemId?: string; status?: string }) {
-  const data = {
-    name: input.name,
-    category: input.category,
-    defaultFrequency: input.defaultFrequency,
-    chargeable: input.chargeable ?? false,
-    feeItemId: input.feeItemId ? BigInt(input.feeItemId) : null,
-    status: input.status,
-    updatedBy: actor().userId,
-  }
-  if (input.id) return getDb().careItem.update({ where: { id: BigInt(input.id) }, data })
+export async function updateItem(id: bigint, version: number, input: { name?: string; category?: string; defaultFrequency?: string; chargeable?: boolean; feeItemId?: string | null; status?: string }) {
+  const result = await getDb().careItem.updateMany({
+    where: { id, orgId: org(), version, deleted: false },
+    data: {
+      name: input.name,
+      category: input.category,
+      defaultFrequency: input.defaultFrequency,
+      chargeable: input.chargeable,
+      feeItemId: input.feeItemId ? BigInt(input.feeItemId) : input.feeItemId === null ? null : undefined,
+      status: input.status,
+      updatedBy: actor().userId,
+      version: { increment: 1 },
+    },
+  })
+  changed(result.count)
+  await auditLog({ module: 'care', action: 'edit', bizType: 'item', bizId: id, summary: '更新护理项目' })
+  return getDb().careItem.findFirst({ where: { id } })
+}
+
+export async function deleteItem(id: bigint) {
+  const db = getDb()
+  const [plans, services] = await Promise.all([
+    db.carePlanItem.count({ where: { careItemId: id } }),
+    db.careServiceRecord.count({ where: { careItemId: id, deleted: false } }),
+  ])
+  blocked(plans + services, '护理项目已被使用，只能停用')
+  const result = await db.careItem.updateMany({
+    where: { id, orgId: org(), deleted: false },
+    data: { deleted: true, updatedBy: actor().userId },
+  })
+  removed(result.count)
+  await auditLog({ module: 'care', action: 'delete', bizType: 'item', bizId: id, summary: '删除护理项目' })
+}
+
+export async function saveItem(input: { id?: string; version?: number; code: string; name: string; category?: string; defaultFrequency?: string; chargeable?: boolean; feeItemId?: string; status?: string }) {
+  if (input.id) return updateItem(BigInt(input.id), Number(input.version ?? 0), input)
   try {
-    return await getDb().careItem.create({ data: { orgId: org(), code: input.code, createdBy: actor().userId, ...data, status: data.status ?? 'enabled' } })
+    return await getDb().careItem.create({
+      data: {
+        orgId: org(),
+        code: input.code,
+        name: input.name,
+        category: input.category,
+        defaultFrequency: input.defaultFrequency,
+        chargeable: input.chargeable ?? false,
+        feeItemId: input.feeItemId ? BigInt(input.feeItemId) : null,
+        status: input.status ?? 'enabled',
+        createdBy: actor().userId,
+      },
+    })
   } catch (error) {
     rethrow(error)
   }
@@ -52,17 +117,59 @@ export async function listShifts() {
   return getDb().careShift.findMany({ where: { orgId: org(), deleted: false }, orderBy: { startTime: 'asc' } })
 }
 
-export async function saveShift(input: { id?: string; name: string; startTime: string; endTime: string; crossMidnight?: boolean; status?: string }) {
-  const data = {
-    name: input.name,
-    startTime: new Date(`1970-01-01T${input.startTime}:00Z`),
-    endTime: new Date(`1970-01-01T${input.endTime}:00Z`),
-    crossMidnight: input.crossMidnight ?? false,
-    status: input.status ?? 'enabled',
-    updatedBy: actor().userId,
-  }
-  if (input.id) return getDb().careShift.update({ where: { id: BigInt(input.id) }, data })
-  return getDb().careShift.create({ data: { orgId: org(), createdBy: actor().userId, ...data } })
+function clock(value: string | undefined) {
+  return value ? new Date(`1970-01-01T${value}:00Z`) : undefined
+}
+
+export async function updateShift(id: bigint, version: number, input: { name?: string; startTime?: string; endTime?: string; crossMidnight?: boolean; status?: string }) {
+  const result = await getDb().careShift.updateMany({
+    where: { id, orgId: org(), version, deleted: false },
+    data: {
+      name: input.name,
+      startTime: clock(input.startTime),
+      endTime: clock(input.endTime),
+      crossMidnight: input.crossMidnight,
+      status: input.status,
+      updatedBy: actor().userId,
+      version: { increment: 1 },
+    },
+  })
+  changed(result.count)
+  await auditLog({ module: 'care', action: 'edit', bizType: 'shift', bizId: id, summary: '更新班次' })
+  return getDb().careShift.findFirst({ where: { id } })
+}
+
+export async function deleteShift(id: bigint) {
+  const db = getDb()
+  const [schedules, tasks, froms, tos, events] = await Promise.all([
+    db.careSchedule.count({ where: { shiftId: id, deleted: false } }),
+    db.careTask.count({ where: { shiftId: id, deleted: false } }),
+    db.careHandover.count({ where: { fromShiftId: id, deleted: false } }),
+    db.careHandover.count({ where: { toShiftId: id, deleted: false } }),
+    db.aeEvent.count({ where: { shiftId: id, deleted: false } }),
+  ])
+  blocked(schedules + tasks + froms + tos + events, '班次已被使用，只能停用')
+  const result = await db.careShift.updateMany({
+    where: { id, orgId: org(), deleted: false },
+    data: { deleted: true, updatedBy: actor().userId },
+  })
+  removed(result.count)
+  await auditLog({ module: 'care', action: 'delete', bizType: 'shift', bizId: id, summary: '删除班次' })
+}
+
+export async function saveShift(input: { id?: string; version?: number; name: string; startTime: string; endTime: string; crossMidnight?: boolean; status?: string }) {
+  if (input.id) return updateShift(BigInt(input.id), Number(input.version ?? 0), input)
+  return getDb().careShift.create({
+    data: {
+      orgId: org(),
+      name: input.name,
+      startTime: new Date(`1970-01-01T${input.startTime}:00Z`),
+      endTime: new Date(`1970-01-01T${input.endTime}:00Z`),
+      crossMidnight: input.crossMidnight ?? false,
+      status: input.status ?? 'enabled',
+      createdBy: actor().userId,
+    },
+  })
 }
 
 export async function listSchedules(date?: string) {

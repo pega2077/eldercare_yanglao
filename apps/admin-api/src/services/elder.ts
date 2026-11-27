@@ -3,6 +3,7 @@ import { actor, hasPerm } from '../lib/context.js'
 import { ApiError } from '../lib/errors.js'
 import { parseDate } from '../lib/ids.js'
 import { maskIdCard, maskPhone } from '../lib/serialize.js'
+import { blocked, changed, removed } from '../lib/revise.js'
 import { getDb, rethrow, transaction } from '../repositories/db.js'
 import { assertOrgWritable } from './access.js'
 import { auditLog } from './audit.js'
@@ -129,7 +130,7 @@ export async function updateElder(id: bigint, version: number, input: Record<str
     data: {
       name: input.name,
       gender: input.gender,
-      phone: input.phone,
+      ...(input.phone && !input.phone.includes('*') ? { phone: input.phone } : {}),
       address: input.address,
       allergy: input.allergy,
       missingContactReason: input.missingContactReason,
@@ -154,9 +155,17 @@ export async function revealElder(id: bigint) {
 export async function saveContact(elderId: bigint, input: { id?: string; name: string; relation?: string; phone?: string; isEmergency?: boolean; isGuardian?: boolean }) {
   const db = getDb()
   if (input.id) {
+    const phone = input.phone && !input.phone.includes('*') ? input.phone : undefined
     return db.eldContact.update({
       where: { id: BigInt(input.id) },
-      data: { name: input.name, relation: input.relation, phone: input.phone, isEmergency: input.isEmergency, isGuardian: input.isGuardian, updatedBy: actor().userId },
+      data: {
+        name: input.name,
+        relation: input.relation,
+        ...(phone !== undefined ? { phone } : {}),
+        isEmergency: input.isEmergency,
+        isGuardian: input.isGuardian,
+        updatedBy: actor().userId,
+      },
     })
   }
   return db.eldContact.create({
@@ -249,6 +258,27 @@ export async function createExamItem(input: { code: string; name: string; unit?:
   } catch (error) {
     rethrow(error)
   }
+}
+
+export async function updateExamItem(id: bigint, version: number, input: { name?: string; unit?: string; refRange?: string; status?: string }) {
+  const result = await getDb().eldExamItem.updateMany({
+    where: { id, orgId: org(), version, deleted: false },
+    data: { name: input.name, unit: input.unit, refRange: input.refRange, status: input.status, updatedBy: actor().userId, version: { increment: 1 } },
+  })
+  changed(result.count)
+  await auditLog({ module: 'eld', action: 'edit', bizType: 'exam-item', bizId: id, summary: '更新体检项目' })
+  return getDb().eldExamItem.findFirst({ where: { id } })
+}
+
+export async function deleteExamItem(id: bigint) {
+  const used = await getDb().eldExamResult.count({ where: { examItemId: id } })
+  blocked(used, '已使用项目只能停用')
+  const result = await getDb().eldExamItem.updateMany({
+    where: { id, orgId: org(), deleted: false },
+    data: { deleted: true, updatedBy: actor().userId },
+  })
+  removed(result.count)
+  await auditLog({ module: 'eld', action: 'delete', bizType: 'exam-item', bizId: id, summary: '删除体检项目' })
 }
 
 export async function disableExamItem(id: bigint) {

@@ -19,13 +19,21 @@ export function Plans() {
             title="护理等级"
             path="/api/care/levels"
             createPath="/api/care/levels"
+            editPath="/api/care/levels"
             queryKey="care-levels"
             perm="care:plan:edit"
             viewCode="care:plan:view"
             module="care"
             columns={[{ title: '编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'name' }, { title: '状态', dataIndex: 'status', dict: 'org_status' }]}
-            fields={[{ name: 'code', label: '编码', required: true }, { name: 'name', label: '名称', required: true }, { name: 'description', label: '说明' }]}
-            actions={[{ label: '停用', perm: 'care:plan:edit', when: (row) => row.status !== 'disabled', run: (row) => apiSend('post', '/api/care/levels', { id: row.id, code: row.code, name: row.name, status: 'disabled' }) }]}
+            fields={[
+              { name: 'code', label: '编码', required: true, when: 'create' },
+              { name: 'name', label: '名称', required: true },
+              { name: 'description', label: '说明' },
+            ]}
+            actions={[
+              { label: '停用', perm: 'care:plan:edit', when: (row) => row.status !== 'disabled', run: (row) => apiSend('patch', `/api/care/levels/${String(row.id)}`, { version: Number(row.version), status: 'disabled' }) },
+              { label: '删除', perm: 'care:plan:edit', danger: true, run: (row) => apiSend('delete', `/api/care/levels/${String(row.id)}`) },
+            ]}
           />
         ),
       },
@@ -37,16 +45,18 @@ export function Plans() {
             title="护理项目"
             path="/api/care/items"
             createPath="/api/care/items"
+            editPath="/api/care/items"
             queryKey="care-items"
             perm="care:plan:edit"
             viewCode="care:plan:view"
             module="care"
             columns={[{ title: '编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'name' }, { title: '计费', dataIndex: 'chargeable', kind: 'bool' }]}
             fields={[
-              { name: 'code', label: '编码', required: true },
+              { name: 'code', label: '编码', required: true, when: 'create' },
               { name: 'name', label: '名称', required: true },
               { name: 'chargeable', label: '计费', kind: 'switch' },
             ]}
+            actions={[{ label: '删除', perm: 'care:plan:edit', danger: true, run: (row) => apiSend('delete', `/api/care/items/${String(row.id)}`) }]}
           />
         ),
       },

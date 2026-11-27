@@ -189,7 +189,7 @@ select
   sum(n.amount * mo.qty) as intake_amount
 from diet_delivery dl
 join diet_meal_order mo on mo.id = dl.meal_order_id and mo.deleted = false
-join diet_nutrient n on n.dish_id = mo.dish_id
+join diet_nutrient n on n.dish_id = mo.dish_id and n.deleted = false
 where dl.deleted = false
   and dl.status = 'delivered'
 group by dl.org_id, dl.elder_id, dl.delivery_date, n.nutrient_name, n.unit;

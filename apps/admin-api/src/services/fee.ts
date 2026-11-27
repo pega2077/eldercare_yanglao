@@ -1,6 +1,7 @@
 import { BIZ_PREFIX } from '@yanglao/shared'
 import { actor } from '../lib/context.js'
 import { ApiError, requireReason } from '../lib/errors.js'
+import { blocked, changed, removed } from '../lib/revise.js'
 import { addDays, parseDate, periodOf } from '../lib/ids.js'
 import { getDb, rethrow, transaction, type Db } from '../repositories/db.js'
 import { assertOrgWritable } from './access.js'
@@ -24,6 +25,33 @@ export async function createItem(input: { code: string; name: string; category: 
   } catch (error) {
     rethrow(error)
   }
+}
+
+export async function updateItem(id: bigint, version: number, input: { name?: string; category?: string; chargeCycle?: string; status?: string }) {
+  const result = await getDb().feeItem.updateMany({
+    where: { id, orgId: org(), version, deleted: false },
+    data: { name: input.name, category: input.category, chargeCycle: input.chargeCycle, status: input.status, updatedBy: actor().userId, version: { increment: 1 } },
+  })
+  changed(result.count)
+  await auditLog({ module: 'fee', action: 'edit', bizType: 'item', bizId: id, summary: '更新收费项目' })
+  return getDb().feeItem.findFirst({ where: { id } })
+}
+
+export async function deleteItem(id: bigint) {
+  const db = getDb()
+  const [standards, plans, bills, careItems] = await Promise.all([
+    db.feeStandard.count({ where: { feeItemId: id, deleted: false } }),
+    db.feeElderPlan.count({ where: { feeItemId: id, deleted: false } }),
+    db.feeBillItem.count({ where: { feeItemId: id } }),
+    db.careItem.count({ where: { feeItemId: id, deleted: false } }),
+  ])
+  blocked(standards + plans + bills + careItems, '收费项目已被使用，只能停用')
+  const result = await db.feeItem.updateMany({
+    where: { id, orgId: org(), deleted: false },
+    data: { deleted: true, updatedBy: actor().userId },
+  })
+  removed(result.count)
+  await auditLog({ module: 'fee', action: 'delete', bizType: 'item', bizId: id, summary: '删除收费项目' })
 }
 
 export async function listStandards(feeItemId?: string) {

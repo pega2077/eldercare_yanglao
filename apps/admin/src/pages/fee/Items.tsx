@@ -20,17 +20,19 @@ export function Items() {
         title="收费项目"
         path="/api/fee/items"
         createPath="/api/fee/items"
+        editPath="/api/fee/items"
         queryKey="fee-items"
         perm="fee:item:edit"
         viewCode="fee:item:view"
         module="fee"
         columns={[{ title: '编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'name' }, { title: '类别', dataIndex: 'category', dict: 'fee_category' }, { title: '周期', dataIndex: 'chargeCycle', dict: 'charge_cycle', labels: { month: '按月', day: '按天', once: '一次性' } }]}
         fields={[
-          { name: 'code', label: '编码', required: true },
+          { name: 'code', label: '编码', required: true, when: 'create' },
           { name: 'name', label: '名称', required: true },
           { name: 'category', label: '类别', required: true, kind: 'select', options: [{ value: 'bed', label: '床位费' }, { value: 'care', label: '护理费' }, { value: 'meal', label: '膳食费' }, { value: 'other', label: '其他' }] },
           { name: 'chargeCycle', label: '周期', required: true, kind: 'select', options: [{ value: 'month', label: '按月' }, { value: 'day', label: '按天' }, { value: 'once', label: '一次性' }] },
         ]}
+        actions={[{ label: '删除', perm: 'fee:item:edit', danger: true, run: (row) => apiSend('delete', `/api/fee/items/${String(row.id)}`) }]}
       />
       <h3 style={{ marginTop: 24 }}>价格标准</h3>
       <Form layout="inline" style={{ marginBottom: 12 }} onFinish={async (values: { feeItemId: string; price: string; effectiveFrom: Dayjs; careLevelId?: string; roomTypeId?: string }) => {

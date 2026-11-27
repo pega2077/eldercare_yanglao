@@ -1,6 +1,7 @@
 import { BIZ_PREFIX } from '@yanglao/shared'
 import { actor } from '../lib/context.js'
 import { ApiError, requireReason } from '../lib/errors.js'
+import { blocked, changed, removed } from '../lib/revise.js'
 import { addDays, parseDate } from '../lib/ids.js'
 import { getDb, rethrow, transaction, type Db } from '../repositories/db.js'
 import { assertOrgWritable } from './access.js'
@@ -13,20 +14,36 @@ export async function listDrugs() {
   return getDb().medDrug.findMany({ where: { orgId: org(), deleted: false }, orderBy: { code: 'asc' } })
 }
 
-export async function saveDrug(input: { id?: string; code: string; name: string; spec?: string; unit?: string; alertQty?: string; status?: string }) {
-  if (input.id && input.status === 'disabled') {
-    const stock = await getDb().medStock.aggregate({ where: { drugId: BigInt(input.id), deleted: false }, _sum: { qty: true } })
-    if (Number(stock._sum.qty ?? 0) > 0) {
-      await getDb().medDrug.update({ where: { id: BigInt(input.id) }, data: { status: 'disabled', updatedBy: actor().userId } })
-      return getDb().medDrug.findFirst({ where: { id: BigInt(input.id) } })
-    }
-  }
-  if (input.id) {
-    return getDb().medDrug.update({
-      where: { id: BigInt(input.id) },
-      data: { name: input.name, spec: input.spec, unit: input.unit, alertQty: input.alertQty ?? '0', status: input.status, updatedBy: actor().userId },
-    })
-  }
+export async function updateDrug(id: bigint, version: number, input: { name?: string; spec?: string; unit?: string; alertQty?: string; status?: string }) {
+  const result = await getDb().medDrug.updateMany({
+    where: { id, orgId: org(), version, deleted: false },
+    data: { name: input.name, spec: input.spec, unit: input.unit, alertQty: input.alertQty, status: input.status, updatedBy: actor().userId, version: { increment: 1 } },
+  })
+  changed(result.count)
+  await auditLog({ module: 'med', action: 'edit', bizType: 'drug', bizId: id, summary: '更新药品' })
+  return getDb().medDrug.findFirst({ where: { id } })
+}
+
+export async function deleteDrug(id: bigint) {
+  const db = getDb()
+  const stock = await db.medStock.aggregate({ where: { drugId: id, deleted: false }, _sum: { qty: true } })
+  if (Number(stock._sum.qty ?? 0) > 0) throw new ApiError(400, '已有库存的药品只能停用')
+  const [stocks, bills, orders] = await Promise.all([
+    db.medStock.count({ where: { drugId: id, deleted: false } }),
+    db.medStockBillItem.count({ where: { drugId: id } }),
+    db.medOrderItem.count({ where: { drugId: id } }),
+  ])
+  blocked(stocks + bills + orders, '药品已被使用，只能停用')
+  const result = await db.medDrug.updateMany({
+    where: { id, orgId: org(), deleted: false },
+    data: { deleted: true, updatedBy: actor().userId },
+  })
+  removed(result.count)
+  await auditLog({ module: 'med', action: 'delete', bizType: 'drug', bizId: id, summary: '删除药品' })
+}
+
+export async function saveDrug(input: { id?: string; version?: number; code: string; name: string; spec?: string; unit?: string; alertQty?: string; status?: string }) {
+  if (input.id) return updateDrug(BigInt(input.id), Number(input.version ?? 0), input)
   try {
     return await getDb().medDrug.create({
       data: { orgId: org(), code: input.code, name: input.name, spec: input.spec ?? null, unit: input.unit ?? '盒', alertQty: input.alertQty ?? '0', status: 'enabled', createdBy: actor().userId },
@@ -38,6 +55,32 @@ export async function saveDrug(input: { id?: string; code: string; name: string;
 
 export async function listWarehouses() {
   return getDb().medWarehouse.findMany({ where: { orgId: org(), deleted: false } })
+}
+
+export async function updateWarehouse(id: bigint, version: number, input: { name?: string }) {
+  const result = await getDb().medWarehouse.updateMany({
+    where: { id, orgId: org(), version, deleted: false },
+    data: { name: input.name, updatedBy: actor().userId, version: { increment: 1 } },
+  })
+  changed(result.count)
+  await auditLog({ module: 'med', action: 'edit', bizType: 'warehouse', bizId: id, summary: '更新仓库' })
+  return getDb().medWarehouse.findFirst({ where: { id } })
+}
+
+export async function deleteWarehouse(id: bigint) {
+  const db = getDb()
+  const [stocks, froms, tos] = await Promise.all([
+    db.medStock.count({ where: { warehouseId: id, deleted: false } }),
+    db.medStockBill.count({ where: { fromWarehouseId: id, deleted: false } }),
+    db.medStockBill.count({ where: { toWarehouseId: id, deleted: false } }),
+  ])
+  blocked(stocks + froms + tos, '仓库已被使用，不能删除')
+  const result = await db.medWarehouse.updateMany({
+    where: { id, orgId: org(), deleted: false },
+    data: { deleted: true, updatedBy: actor().userId },
+  })
+  removed(result.count)
+  await auditLog({ module: 'med', action: 'delete', bizType: 'warehouse', bizId: id, summary: '删除仓库' })
 }
 
 export async function saveWarehouse(input: { name: string; whType: string }) {

@@ -1,5 +1,6 @@
 import { actor } from '../lib/context.js'
 import { ApiError } from '../lib/errors.js'
+import { removed, blocked } from '../lib/revise.js'
 import { getDb, rethrow } from '../repositories/db.js'
 import { auditLog } from './audit.js'
 import { parseDate } from '../lib/ids.js'
@@ -39,6 +40,21 @@ export async function updateDepartment(id: bigint, version: number, input: { nam
   if (result.count === 0) throw new ApiError(409, '数据已被他人修改，请刷新后重试')
   await auditLog({ module: 'hr', action: 'edit', bizType: 'department', bizId: id, summary: '更新部门' })
   return getDb().hrDepartment.findFirst({ where: { id } })
+}
+
+export async function deleteDepartment(id: bigint) {
+  const db = getDb()
+  const [children, employees] = await Promise.all([
+    db.hrDepartment.count({ where: { parentId: id, deleted: false } }),
+    db.hrEmployee.count({ where: { deptId: id, deleted: false } }),
+  ])
+  blocked(children + employees, '部门下仍有下级或员工，不能删除')
+  const result = await db.hrDepartment.updateMany({
+    where: { id, orgId: actor().orgId, deleted: false },
+    data: { deleted: true, updatedBy: actor().userId },
+  })
+  removed(result.count)
+  await auditLog({ module: 'hr', action: 'delete', bizType: 'department', bizId: id, summary: '删除部门' })
 }
 
 export async function listPositions() {

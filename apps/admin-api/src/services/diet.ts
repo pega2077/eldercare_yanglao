@@ -1,34 +1,61 @@
 import { actor } from '../lib/context.js'
 import { ApiError } from '../lib/errors.js'
+import { blocked, changed, removed } from '../lib/revise.js'
 import { parseDate } from '../lib/ids.js'
-import { getDb, transaction } from '../repositories/db.js'
+import { getDb, transaction, type Db } from '../repositories/db.js'
 import { assertOrgWritable } from './access.js'
 import { auditLog } from './audit.js'
 
 const org = () => actor().orgId
 
 export async function listDishes() {
-  return getDb().dietDish.findMany({ where: { orgId: org(), deleted: false }, include: { nutrients: true }, orderBy: { name: 'asc' } })
+  return getDb().dietDish.findMany({
+    where: { orgId: org(), deleted: false },
+    include: { nutrients: { where: { deleted: false } } },
+    orderBy: { name: 'asc' },
+  })
 }
 
-export async function saveDish(input: { id?: string; name: string; mealCategory?: string; price?: string; status?: string; nutrients?: { nutrientName: string; amount: string; unit: string }[] }) {
-  if (input.id && input.status === 'disabled') {
-    const used = await getDb().dietMenuItem.count({ where: { dishId: BigInt(input.id) } })
-    if (used === 0) {
-      return getDb().dietDish.update({ where: { id: BigInt(input.id) }, data: { status: 'disabled' } })
-    }
-    return getDb().dietDish.update({ where: { id: BigInt(input.id) }, data: { status: 'disabled', updatedBy: actor().userId } })
+async function writeNutrients(db: Db, dishId: bigint, nutrients?: { nutrientName: string; amount: string; unit: string }[]) {
+  if (!nutrients) return
+  await db.dietNutrient.updateMany({ where: { dishId, deleted: false }, data: { deleted: true } })
+  for (const nutrient of nutrients) {
+    await db.dietNutrient.create({ data: { dishId, nutrientName: nutrient.nutrientName, amount: nutrient.amount, unit: nutrient.unit } })
   }
+}
+
+export async function updateDish(id: bigint, version: number, input: { name?: string; mealCategory?: string; price?: string; status?: string; nutrients?: { nutrientName: string; amount: string; unit: string }[] }) {
   return transaction(async (db) => {
-    const dish = input.id
-      ? await db.dietDish.update({ where: { id: BigInt(input.id) }, data: { name: input.name, mealCategory: input.mealCategory, price: input.price, status: input.status, updatedBy: actor().userId } })
-      : await db.dietDish.create({ data: { orgId: org(), name: input.name, mealCategory: input.mealCategory, price: input.price ?? '0', status: 'enabled', createdBy: actor().userId } })
-    if (input.nutrients) {
-      await db.dietNutrient.deleteMany({ where: { dishId: dish.id } })
-      for (const nutrient of input.nutrients) {
-        await db.dietNutrient.create({ data: { dishId: dish.id, nutrientName: nutrient.nutrientName, amount: nutrient.amount, unit: nutrient.unit } })
-      }
-    }
+    const result = await db.dietDish.updateMany({
+      where: { id, orgId: org(), version, deleted: false },
+      data: { name: input.name, mealCategory: input.mealCategory, price: input.price, status: input.status, updatedBy: actor().userId, version: { increment: 1 } },
+    })
+    changed(result.count)
+    await writeNutrients(db, id, input.nutrients)
+    await auditLog({ module: 'diet', action: 'edit', bizType: 'dish', bizId: id, summary: '更新菜品' })
+    return db.dietDish.findFirst({ where: { id }, include: { nutrients: { where: { deleted: false } } } })
+  })
+}
+
+export async function deleteDish(id: bigint) {
+  const used = await getDb().dietMenuItem.count({ where: { dishId: id } })
+  blocked(used, '已上过菜单的菜品只能停用')
+  const result = await getDb().dietDish.updateMany({
+    where: { id, orgId: org(), deleted: false },
+    data: { deleted: true, updatedBy: actor().userId },
+  })
+  removed(result.count)
+  await auditLog({ module: 'diet', action: 'delete', bizType: 'dish', bizId: id, summary: '删除菜品' })
+}
+
+export async function saveDish(input: { id?: string; version?: number; name: string; mealCategory?: string; price?: string; status?: string; nutrients?: { nutrientName: string; amount: string; unit: string }[] }) {
+  if (input.id) return updateDish(BigInt(input.id), Number(input.version ?? 0), input)
+  await assertOrgWritable()
+  return transaction(async (db) => {
+    const dish = await db.dietDish.create({
+      data: { orgId: org(), name: input.name, mealCategory: input.mealCategory, price: input.price ?? '0', status: 'enabled', createdBy: actor().userId },
+    })
+    await writeNutrients(db, dish.id, input.nutrients)
     return dish
   })
 }

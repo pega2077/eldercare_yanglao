@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Select, Space } from 'antd'
 import { useState } from 'react'
-import { apiGet } from '../../api'
+import { apiGet, apiSend } from '../../api'
 import { SimpleList } from '../../components/SimpleList'
 
 export function Rooms() {
@@ -18,12 +18,14 @@ export function Rooms() {
         title="房型"
         path="/api/bed/room-types"
         createPath="/api/bed/room-types"
+        editPath="/api/bed/room-types"
         queryKey="room-types"
         perm="bed:setting:edit"
         viewCode="bed:setting:view"
         module="bed"
         columns={[{ title: '名称', dataIndex: 'name' }, { title: '床位数', dataIndex: 'bedCount' }]}
         fields={[{ name: 'name', label: '名称', required: true }, { name: 'bedCount', label: '床位数', kind: 'number' }]}
+        actions={[{ label: '删除', perm: 'bed:setting:edit', danger: true, run: (row) => apiSend('delete', `/api/bed/room-types/${String(row.id)}`) }]}
       />
       <div>
         <Select style={{ width: 220, marginBottom: 12 }} placeholder="楼层" value={currentFloor} onChange={setFloorId} options={(floors.data ?? []).map((item) => ({ value: item.id, label: item.name }))} />
@@ -32,17 +34,20 @@ export function Rooms() {
             title="房间"
             path="/api/bed/rooms"
             createPath="/api/bed/rooms"
+            editPath="/api/bed/rooms"
             queryKey={`rooms-${currentFloor}`}
             params={{ floorId: currentFloor }}
             perm="bed:setting:edit"
             viewCode="bed:setting:view"
             module="bed"
             prepare={(values) => ({ ...values, floorId: currentFloor, roomTypeId: values.roomTypeId })}
-            columns={[{ title: '房号', dataIndex: 'roomNo' }, { title: '状态', dataIndex: 'status', dict: 'org_status' }]}
+            columns={[{ title: '房号', dataIndex: 'roomNo' }, { title: '朝向', dataIndex: 'orientation' }, { title: '状态', dataIndex: 'status', dict: 'org_status' }]}
             fields={[
-              { name: 'roomNo', label: '房号', required: true },
+              { name: 'roomNo', label: '房号', required: true, when: 'create' },
+              { name: 'orientation', label: '朝向' },
               { name: 'roomTypeId', label: '房型', kind: 'select', options: (types.data ?? []).map((item) => ({ value: item.id, label: item.name })) },
             ]}
+            actions={[{ label: '删除', perm: 'bed:setting:edit', danger: true, run: (row) => apiSend('delete', `/api/bed/rooms/${String(row.id)}`) }]}
           />
         ) : null}
       </div>
@@ -61,6 +66,7 @@ export function Rooms() {
             prepare={(values) => ({ ...values, roomId: currentRoom })}
             columns={[{ title: '床号', dataIndex: 'bedNo' }, { title: '状态', dataIndex: 'status', dict: 'bed_status' }]}
             fields={[{ name: 'bedNo', label: '床号', required: true }]}
+            actions={[{ label: '删除', perm: 'bed:setting:edit', danger: true, run: (row) => apiSend('delete', `/api/bed/beds/${String(row.id)}`) }]}
           />
         ) : null}
       </div>

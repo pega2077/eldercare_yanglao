@@ -1,6 +1,7 @@
 import { BIZ_PREFIX } from '@yanglao/shared'
 import { actor } from '../lib/context.js'
 import { ApiError, requireReason } from '../lib/errors.js'
+import { blocked, changed, removed } from '../lib/revise.js'
 import { getDb, transaction } from '../repositories/db.js'
 import { assertOrgWritable } from './access.js'
 import { auditLog } from './audit.js'
@@ -12,12 +13,36 @@ export async function listTypes() {
   return getDb().aeEventType.findMany({ where: { deleted: false, OR: [{ orgId: null }, { orgId: org() }] }, orderBy: { code: 'asc' } })
 }
 
-export async function saveType(input: { code: string; name: string; defaultSeverity?: string; status?: string; id?: string }) {
-  if (input.id) {
-    const used = await getDb().aeEvent.count({ where: { eventTypeId: BigInt(input.id), deleted: false } })
-    if (used > 0 && input.status !== 'disabled') throw new ApiError(400, '已使用的事件类型只能停用')
-    return getDb().aeEventType.update({ where: { id: BigInt(input.id) }, data: { name: input.name, status: input.status ?? 'disabled', updatedBy: actor().userId } })
-  }
+export async function updateType(id: bigint, version: number, input: { name?: string; defaultSeverity?: string; status?: string }) {
+  const current = await getDb().aeEventType.findFirst({ where: { id, deleted: false } })
+  if (!current) throw new ApiError(404, '事件类型不存在')
+  if (current.orgId != null && current.orgId !== org()) throw new ApiError(403, '不能修改其他机构的事件类型')
+  const result = await getDb().aeEventType.updateMany({
+    where: { id, version, deleted: false },
+    data: { name: input.name, defaultSeverity: input.defaultSeverity, status: input.status, updatedBy: actor().userId, version: { increment: 1 } },
+  })
+  changed(result.count)
+  await auditLog({ module: 'ae', action: 'edit', bizType: 'type', bizId: id, summary: '更新事件类型' })
+  return getDb().aeEventType.findFirst({ where: { id } })
+}
+
+export async function deleteType(id: bigint) {
+  const current = await getDb().aeEventType.findFirst({ where: { id, deleted: false } })
+  if (!current) throw new ApiError(404, '事件类型不存在')
+  if (current.orgId == null) throw new ApiError(400, '系统事件类型不能删除')
+  if (current.orgId !== org()) throw new ApiError(403, '不能删除其他机构的事件类型')
+  const used = await getDb().aeEvent.count({ where: { eventTypeId: id, deleted: false } })
+  blocked(used, '已使用的事件类型只能停用')
+  const result = await getDb().aeEventType.updateMany({
+    where: { id, deleted: false },
+    data: { deleted: true, updatedBy: actor().userId },
+  })
+  removed(result.count)
+  await auditLog({ module: 'ae', action: 'delete', bizType: 'type', bizId: id, summary: '删除事件类型' })
+}
+
+export async function saveType(input: { code: string; name: string; defaultSeverity?: string; status?: string; id?: string; version?: number }) {
+  if (input.id) return updateType(BigInt(input.id), Number(input.version ?? 0), input)
   return getDb().aeEventType.create({
     data: { orgId: org(), code: input.code, name: input.name, defaultSeverity: input.defaultSeverity, status: 'enabled', createdBy: actor().userId },
   })
