@@ -19,8 +19,13 @@ export function Buildings() {
         perm="bed:setting:edit"
         viewCode="bed:setting:view"
         module="bed"
-        columns={[{ title: '编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'name' }, { title: '状态', dataIndex: 'status', dict: 'org_status' }]}
-        fields={[{ name: 'code', label: '编码', required: true, when: 'create' }, { name: 'name', label: '名称', required: true }]}
+        columns={[{ title: '编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'name' }, { title: '排序', dataIndex: 'sortNo' }, { title: '状态', dataIndex: 'status', dict: 'org_status' }]}
+        fields={[
+          { name: 'code', label: '编码', required: true, when: 'create' },
+          { name: 'name', label: '名称', required: true },
+          { name: 'sortNo', label: '排序', kind: 'number', precision: 0 },
+          { name: 'status', label: '状态', required: true, kind: 'dict', dict: 'org_status' },
+        ]}
         actions={[{ label: '删除', perm: 'bed:setting:edit', danger: true, run: (row) => apiSend('delete', `/api/bed/buildings/${String(row.id)}`) }]}
       />
       <div style={{ marginTop: 24 }}>
@@ -43,8 +48,13 @@ export function Buildings() {
             viewCode="bed:setting:view"
             module="bed"
             prepare={(values) => ({ ...values, buildingId: current })}
-            columns={[{ title: '编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'name' }]}
-            fields={[{ name: 'code', label: '编码', required: true, when: 'create' }, { name: 'name', label: '名称', required: true }]}
+            columns={[{ title: '编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'name' }, { title: '排序', dataIndex: 'sortNo' }, { title: '状态', dataIndex: 'status', dict: 'org_status' }]}
+            fields={[
+              { name: 'code', label: '编码', required: true, when: 'create' },
+              { name: 'name', label: '名称', required: true },
+              { name: 'sortNo', label: '排序', kind: 'number', precision: 0 },
+              { name: 'status', label: '状态', required: true, kind: 'dict', dict: 'org_status' },
+            ]}
             actions={[{ label: '删除', perm: 'bed:setting:edit', danger: true, run: (row) => apiSend('delete', `/api/bed/floors/${String(row.id)}`) }]}
           />
         ) : null}

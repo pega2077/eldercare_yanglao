@@ -23,6 +23,9 @@ pnpm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
+# 禅道自动化运行产物（计划、日志、验证截图）
+scripts/zentao/runs/
+
 # 系统与编辑器
 .DS_Store
 Thumbs.db

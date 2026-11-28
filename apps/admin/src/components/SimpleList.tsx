@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Switch, Table, TimePicker, message } from 'antd'
+import dayjs from 'dayjs'
 import type { ReactNode } from 'react'
 import { useMemo, useState } from 'react'
 import { apiGet, apiSend } from '../api'
@@ -22,6 +23,7 @@ export interface ListField {
   kind?: 'text' | 'password' | 'textarea' | 'number' | 'select' | 'multi' | 'dict' | 'elder' | 'employee' | 'switch' | CellKind
   options?: { value: string; label: string }[]
   dict?: string
+  precision?: number
   when?: 'create' | 'edit'
 }
 
@@ -56,21 +58,56 @@ function download(filename: string, content: string) {
   URL.revokeObjectURL(url)
 }
 
-function FieldInput(props: { field: ListField }) {
-  const field = props.field
-  if (field.kind === 'textarea') return <Input.TextArea rows={3} />
-  if (field.kind === 'password') return <Input.Password />
-  if (field.kind === 'number') return <InputNumber style={{ width: '100%' }} />
-  if (field.kind === 'select' || field.kind === 'multi') return <Select mode={field.kind === 'multi' ? 'multiple' : undefined} options={field.options} />
-  if (field.kind === 'dict' && field.dict) return <DictSelect typeCode={field.dict} />
-  if (field.kind === 'elder') return <ElderSelect />
-  if (field.kind === 'employee') return <EmployeeSelect />
-  if (field.kind === 'switch') return <Switch />
-  if (field.kind === 'date') return <DatePicker allowClear style={{ width: '100%' }} />
-  if (field.kind === 'month') return <DatePicker picker="month" allowClear style={{ width: '100%' }} />
-  if (field.kind === 'datetime') return <DatePicker showTime allowClear style={{ width: '100%' }} />
-  if (field.kind === 'time') return <TimePicker format="HH:mm" allowClear style={{ width: '100%' }} />
-  return <Input />
+function numberValue(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value)
+    if (Number.isFinite(parsed)) return parsed
+  }
+  return undefined
+}
+
+function textValue(value: unknown): string | undefined {
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'bigint') return String(value)
+  return undefined
+}
+
+function pickerValue(value: unknown) {
+  return dayjs.isDayjs(value) ? value : undefined
+}
+
+function FieldInput({
+  field,
+  id,
+  value,
+  checked,
+  onChange,
+}: {
+  field: ListField
+  id?: string
+  value?: unknown
+  checked?: boolean
+  onChange?: (next: unknown) => void
+}) {
+  if (field.kind === 'textarea') return <Input.TextArea id={id} rows={3} value={textValue(value)} onChange={onChange} />
+  if (field.kind === 'password') return <Input.Password id={id} value={textValue(value)} onChange={onChange} />
+  if (field.kind === 'number') return <InputNumber id={id} style={{ width: '100%' }} precision={field.precision} value={numberValue(value)} onChange={onChange} />
+  if (field.kind === 'select' || field.kind === 'multi') {
+    const selected = field.kind === 'multi'
+      ? (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : undefined)
+      : textValue(value)
+    return <Select id={id} mode={field.kind === 'multi' ? 'multiple' : undefined} options={field.options} value={selected} onChange={onChange} />
+  }
+  if (field.kind === 'dict' && field.dict) return <DictSelect id={id} typeCode={field.dict} value={textValue(value)} onChange={onChange} />
+  if (field.kind === 'elder') return <ElderSelect id={id} value={textValue(value)} onChange={onChange} />
+  if (field.kind === 'employee') return <EmployeeSelect id={id} value={textValue(value)} onChange={onChange} />
+  if (field.kind === 'switch') return <Switch id={id} checked={!!checked} onChange={onChange} />
+  if (field.kind === 'date') return <DatePicker id={id} allowClear style={{ width: '100%' }} value={pickerValue(value)} onChange={onChange} />
+  if (field.kind === 'month') return <DatePicker id={id} picker="month" allowClear style={{ width: '100%' }} value={pickerValue(value)} onChange={onChange} />
+  if (field.kind === 'datetime') return <DatePicker id={id} showTime allowClear style={{ width: '100%' }} value={pickerValue(value)} onChange={onChange} />
+  if (field.kind === 'time') return <TimePicker id={id} format="HH:mm" allowClear style={{ width: '100%' }} value={pickerValue(value)} onChange={onChange} />
+  return <Input id={id} value={textValue(value)} onChange={onChange} />
 }
 
 export function SimpleList(props: {
@@ -91,6 +128,7 @@ export function SimpleList(props: {
   extra?: ReactNode
   prepare?: (values: Record<string, unknown>, editing: boolean) => Record<string, unknown>
   params?: Record<string, string | undefined>
+  rowExtra?: (row: Record<string, unknown>) => ReactNode
 }) {
   const client = useQueryClient()
   const [page, setPage] = useState(1)
@@ -166,6 +204,7 @@ export function SimpleList(props: {
                 {props.editPath ? (
                   <Button size="small" onClick={() => { setEditing(row); form.setFieldsValue(fillForm(row, props.fields)); setOpen(true) }}>编辑</Button>
                 ) : null}
+                {props.rowExtra?.(row)}
                 {(props.actions ?? []).filter((action) => !action.when || action.when(row)).map((action) => {
                   const button = (
                     <Button key={action.label} size="small" danger={action.danger} onClick={async () => {

@@ -7,15 +7,50 @@ import { assertOrgWritable } from './access.js'
 
 const org = () => actor().orgId
 
+function masterStatus(status: unknown, fallback?: string): string | undefined {
+  if (status == null || status === '') return fallback
+  if (status !== 'enabled' && status !== 'disabled') throw new ApiError(400, '状态不正确')
+  return status
+}
+
+function wholeNumber(value: unknown, label: string, min: number): number | undefined {
+  if (value == null || value === '') return undefined
+  const number = typeof value === 'number' ? value : Number(value)
+  if (!Number.isInteger(number) || number < min) throw new ApiError(400, `${label}不正确`)
+  return number
+}
+
+function decimalText(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined
+  if (value == null || value === '') return null
+  const number = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(number) || number < 0) throw new ApiError(400, '面积不正确')
+  return number.toFixed(2)
+}
+
+function optionalText(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined
+  if (value == null) return null
+  const text = String(value).trim()
+  return text || null
+}
+
 export async function listBuildings() {
   return getDb().bedBuilding.findMany({ where: { orgId: org(), deleted: false }, orderBy: { sortNo: 'asc' } })
 }
 
-export async function createBuilding(input: { code: string; name: string; sortNo?: number }) {
+export async function createBuilding(input: { code: string; name: string; sortNo?: unknown; status?: unknown }) {
   await assertOrgWritable()
   try {
     const row = await getDb().bedBuilding.create({
-      data: { orgId: org(), code: input.code, name: input.name, sortNo: input.sortNo ?? 0, status: 'enabled', createdBy: actor().userId },
+      data: {
+        orgId: org(),
+        code: input.code,
+        name: input.name,
+        sortNo: wholeNumber(input.sortNo, '排序', 0) ?? 0,
+        status: masterStatus(input.status, 'enabled') ?? 'enabled',
+        createdBy: actor().userId,
+      },
     })
     await auditLog({ module: 'bed', action: 'create', bizType: 'building', bizId: row.id, summary: row.name })
     return row
@@ -31,7 +66,7 @@ export async function listFloors(buildingId?: string) {
   })
 }
 
-export async function createFloor(input: { buildingId: string; code: string; name: string; sortNo?: number }) {
+export async function createFloor(input: { buildingId: string; code: string; name: string; sortNo?: unknown; status?: unknown }) {
   await assertOrgWritable()
   try {
     const row = await getDb().bedFloor.create({
@@ -40,8 +75,8 @@ export async function createFloor(input: { buildingId: string; code: string; nam
         buildingId: BigInt(input.buildingId),
         code: input.code,
         name: input.name,
-        sortNo: input.sortNo ?? 0,
-        status: 'enabled',
+        sortNo: wholeNumber(input.sortNo, '排序', 0) ?? 0,
+        status: masterStatus(input.status, 'enabled') ?? 'enabled',
         createdBy: actor().userId,
       },
     })
@@ -56,16 +91,16 @@ export async function listRoomTypes() {
   return getDb().bedRoomType.findMany({ where: { orgId: org(), deleted: false }, orderBy: { id: 'asc' } })
 }
 
-export async function createRoomType(input: { name: string; bedCount?: number; areaSqm?: string; remark?: string }) {
+export async function createRoomType(input: { name: string; bedCount?: unknown; areaSqm?: unknown; remark?: unknown; status?: unknown }) {
   await assertOrgWritable()
   const row = await getDb().bedRoomType.create({
     data: {
       orgId: org(),
       name: input.name,
-      bedCount: input.bedCount ?? 1,
-      areaSqm: input.areaSqm,
-      remark: input.remark,
-      status: 'enabled',
+      bedCount: wholeNumber(input.bedCount, '床位数', 1) ?? 1,
+      areaSqm: decimalText(input.areaSqm),
+      remark: optionalText(input.remark),
+      status: masterStatus(input.status, 'enabled') ?? 'enabled',
       createdBy: actor().userId,
     },
   })
@@ -80,7 +115,7 @@ export async function listRooms(floorId?: string) {
   })
 }
 
-export async function createRoom(input: { floorId: string; roomTypeId?: string; roomNo: string; orientation?: string }) {
+export async function createRoom(input: { floorId: string; roomTypeId?: string; roomNo: string; orientation?: unknown; status?: unknown }) {
   await assertOrgWritable()
   try {
     const row = await getDb().bedRoom.create({
@@ -89,8 +124,8 @@ export async function createRoom(input: { floorId: string; roomTypeId?: string; 
         floorId: BigInt(input.floorId),
         roomTypeId: input.roomTypeId ? BigInt(input.roomTypeId) : null,
         roomNo: input.roomNo,
-        orientation: input.orientation,
-        status: 'enabled',
+        orientation: optionalText(input.orientation),
+        status: masterStatus(input.status, 'enabled') ?? 'enabled',
         createdBy: actor().userId,
       },
     })
@@ -124,10 +159,16 @@ export async function createBed(input: { roomId: string; bedNo: string }) {
   }
 }
 
-export async function updateBuilding(id: bigint, version: number, input: { name?: string; sortNo?: number; status?: string }) {
+export async function updateBuilding(id: bigint, version: number, input: { name?: string; sortNo?: unknown; status?: unknown }) {
   const result = await getDb().bedBuilding.updateMany({
     where: { id, orgId: org(), version, deleted: false },
-    data: { name: input.name, sortNo: input.sortNo, status: input.status, updatedBy: actor().userId, version: { increment: 1 } },
+    data: {
+      name: input.name,
+      sortNo: wholeNumber(input.sortNo, '排序', 0),
+      status: masterStatus(input.status),
+      updatedBy: actor().userId,
+      version: { increment: 1 },
+    },
   })
   changed(result.count)
   await auditLog({ module: 'bed', action: 'edit', bizType: 'building', bizId: id, summary: '更新楼栋' })
@@ -145,10 +186,16 @@ export async function deleteBuilding(id: bigint) {
   await auditLog({ module: 'bed', action: 'delete', bizType: 'building', bizId: id, summary: '删除楼栋' })
 }
 
-export async function updateFloor(id: bigint, version: number, input: { name?: string; sortNo?: number; status?: string }) {
+export async function updateFloor(id: bigint, version: number, input: { name?: string; sortNo?: unknown; status?: unknown }) {
   const result = await getDb().bedFloor.updateMany({
     where: { id, orgId: org(), version, deleted: false },
-    data: { name: input.name, sortNo: input.sortNo, status: input.status, updatedBy: actor().userId, version: { increment: 1 } },
+    data: {
+      name: input.name,
+      sortNo: wholeNumber(input.sortNo, '排序', 0),
+      status: masterStatus(input.status),
+      updatedBy: actor().userId,
+      version: { increment: 1 },
+    },
   })
   changed(result.count)
   await auditLog({ module: 'bed', action: 'edit', bizType: 'floor', bizId: id, summary: '更新楼层' })
@@ -166,15 +213,15 @@ export async function deleteFloor(id: bigint) {
   await auditLog({ module: 'bed', action: 'delete', bizType: 'floor', bizId: id, summary: '删除楼层' })
 }
 
-export async function updateRoomType(id: bigint, version: number, input: { name?: string; bedCount?: number; areaSqm?: string; remark?: string; status?: string }) {
+export async function updateRoomType(id: bigint, version: number, input: { name?: string; bedCount?: unknown; areaSqm?: unknown; remark?: unknown; status?: unknown }) {
   const result = await getDb().bedRoomType.updateMany({
     where: { id, orgId: org(), version, deleted: false },
     data: {
       name: input.name,
-      bedCount: input.bedCount,
-      areaSqm: input.areaSqm,
-      remark: input.remark,
-      status: input.status,
+      bedCount: wholeNumber(input.bedCount, '床位数', 1),
+      areaSqm: decimalText(input.areaSqm),
+      remark: optionalText(input.remark),
+      status: masterStatus(input.status),
       updatedBy: actor().userId,
       version: { increment: 1 },
     },
@@ -200,13 +247,13 @@ export async function deleteRoomType(id: bigint) {
   await auditLog({ module: 'bed', action: 'delete', bizType: 'room-type', bizId: id, summary: '删除房型' })
 }
 
-export async function updateRoom(id: bigint, version: number, input: { roomTypeId?: string | null; orientation?: string; status?: string }) {
+export async function updateRoom(id: bigint, version: number, input: { roomTypeId?: string | null; orientation?: unknown; status?: unknown }) {
   const result = await getDb().bedRoom.updateMany({
     where: { id, orgId: org(), version, deleted: false },
     data: {
       roomTypeId: input.roomTypeId ? BigInt(input.roomTypeId) : input.roomTypeId === null || input.roomTypeId === '' ? null : undefined,
-      orientation: input.orientation,
-      status: input.status,
+      orientation: optionalText(input.orientation),
+      status: masterStatus(input.status),
       updatedBy: actor().userId,
       version: { increment: 1 },
     },
