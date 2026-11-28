@@ -18,7 +18,7 @@ export function OwnDrugs() {
         perm="med:own:create"
         viewCode="med:own:view"
         module="med"
-        columns={[{ title: '老人', dataIndex: 'elderId' }, { title: '药品', dataIndex: 'drugName' }, { title: '余量', dataIndex: 'qtyBalance' }]}
+        columns={[{ title: '老人', dataIndex: 'elderName' }, { title: '药品', dataIndex: 'drugName' }, { title: '余量', dataIndex: 'qtyRemain' }]}
         fields={[
           { name: 'elderId', label: '老人', required: true, kind: 'elder' },
           { name: 'drugName', label: '药品', required: true },

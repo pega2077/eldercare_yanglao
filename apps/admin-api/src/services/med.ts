@@ -157,10 +157,12 @@ export async function confirmStockBill(id: bigint) {
 }
 
 export async function listOwnDrugs(elderId?: string) {
-  return getDb().medOwnDrug.findMany({
+  const rows = await getDb().medOwnDrug.findMany({
     where: { orgId: org(), deleted: false, ...(elderId ? { elderId: BigInt(elderId) } : {}) },
     orderBy: { receivedAt: 'desc' },
+    include: { elder: { select: { name: true } } },
   })
+  return rows.map(({ elder, ...row }) => ({ ...row, elderName: elder.name }))
 }
 
 export async function receiveOwnDrug(input: { elderId: string; admissionId?: string; drugName: string; spec?: string; batchNo?: string; expireDate?: string; qty: string; location?: string; sourcePerson?: string }) {
