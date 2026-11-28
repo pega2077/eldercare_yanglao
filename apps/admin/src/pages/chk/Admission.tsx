@@ -38,6 +38,7 @@ interface AdmissionRow {
   status: string
   bedId: string
   elderId: string
+  elder?: { name?: string }
 }
 
 export function Admission() {
@@ -149,7 +150,7 @@ export function Admission() {
         columns={[
           { title: '入住号', dataIndex: 'admissionNo' },
           { title: '状态', dataIndex: 'status', render: (value) => showCell(value, { dict: 'admission_status' }) },
-          { title: '编号', dataIndex: 'id' },
+          { title: '老人', render: (_value, row) => row.elder?.name && row.elder.name !== '' ? row.elder.name : '-' },
           {
             title: '操作',
             render: (_value, row) => (

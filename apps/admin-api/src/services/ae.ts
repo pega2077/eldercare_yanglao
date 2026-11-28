@@ -1,6 +1,7 @@
 import { BIZ_PREFIX } from '@yanglao/shared'
 import { actor } from '../lib/context.js'
 import { ApiError, requireReason } from '../lib/errors.js'
+import { withElderName } from '../lib/elder-name.js'
 import { blocked, changed, removed } from '../lib/revise.js'
 import { getDb, transaction } from '../repositories/db.js'
 import { assertOrgWritable } from './access.js'
@@ -51,11 +52,11 @@ export async function saveType(input: { code: string; name: string; defaultSever
 export async function listEvents(query: { page: number; pageSize: number; status?: string }) {
   const where = { orgId: org(), deleted: false, ...(query.status ? { status: query.status } : {}) }
   const db = getDb()
-  const [total, list] = await Promise.all([
+  const [total, rows] = await Promise.all([
     db.aeEvent.count({ where }),
     db.aeEvent.findMany({ where, skip: (query.page - 1) * query.pageSize, take: query.pageSize, orderBy: { occurAt: 'desc' } }),
   ])
-  return { total, page: query.page, pageSize: query.pageSize, list }
+  return { total, page: query.page, pageSize: query.pageSize, list: await withElderName(rows) }
 }
 
 export async function createEvent(input: { eventTypeId: string; elderId?: string; admissionId?: string; occurAt: string; location?: string; description: string; measuresTaken?: string; severity?: string; followerId?: string }) {

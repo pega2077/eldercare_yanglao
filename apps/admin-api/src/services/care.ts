@@ -1,6 +1,7 @@
 import { actor } from '../lib/context.js'
 import { ApiError, requireReason } from '../lib/errors.js'
 import { blocked, changed, removed } from '../lib/revise.js'
+import { withElderName } from '../lib/elder-name.js'
 import { addDays, parseDate } from '../lib/ids.js'
 import { getDb, rethrow, transaction } from '../repositories/db.js'
 import { assertOrgWritable } from './access.js'
@@ -320,7 +321,7 @@ export async function publishPlan(id: bigint) {
 export async function listTasks(date?: string) {
   const assigneeId = selfAssignee()
   const canViewAll = actor().permissions.has('care:plan:view') && actor().dataScope !== 'self'
-  return getDb().careTask.findMany({
+  const rows = await getDb().careTask.findMany({
     where: {
       orgId: org(),
       deleted: false,
@@ -330,6 +331,7 @@ export async function listTasks(date?: string) {
     orderBy: { dueTime: 'asc' },
     include: { records: { where: { correctsId: null, deleted: false }, take: 1 } },
   })
+  return withElderName(rows)
 }
 
 export async function completeTask(id: bigint, input: { executedAt?: string; remark?: string }) {

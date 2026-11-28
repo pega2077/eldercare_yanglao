@@ -2,6 +2,7 @@ import { BIZ_PREFIX } from '@yanglao/shared'
 import { actor } from '../lib/context.js'
 import { ApiError, requireReason } from '../lib/errors.js'
 import { blocked, changed, removed } from '../lib/revise.js'
+import { withElderName } from '../lib/elder-name.js'
 import { addDays, parseDate } from '../lib/ids.js'
 import { getDb, rethrow, transaction, type Db } from '../repositories/db.js'
 import { assertOrgWritable } from './access.js'
@@ -160,9 +161,8 @@ export async function listOwnDrugs(elderId?: string) {
   const rows = await getDb().medOwnDrug.findMany({
     where: { orgId: org(), deleted: false, ...(elderId ? { elderId: BigInt(elderId) } : {}) },
     orderBy: { receivedAt: 'desc' },
-    include: { elder: { select: { name: true } } },
   })
-  return rows.map(({ elder, ...row }) => ({ ...row, elderName: elder.name }))
+  return withElderName(rows)
 }
 
 export async function receiveOwnDrug(input: { elderId: string; admissionId?: string; drugName: string; spec?: string; batchNo?: string; expireDate?: string; qty: string; location?: string; sourcePerson?: string }) {
@@ -208,7 +208,8 @@ export async function returnOwnDrug(id: bigint, qty: string) {
 }
 
 export async function listOrders() {
-  return getDb().medOrder.findMany({ where: { orgId: org(), deleted: false }, include: { items: true }, orderBy: { id: 'desc' } })
+  const rows = await getDb().medOrder.findMany({ where: { orgId: org(), deleted: false }, include: { items: true }, orderBy: { id: 'desc' } })
+  return withElderName(rows)
 }
 
 export async function createOrder(input: { elderId: string; admissionId?: string; prescriptionId?: string; startDate: string; items: { drugSource: string; drugId?: string; ownDrugId?: string; drugName: string; dosage?: string; frequency?: string; route?: string }[] }) {

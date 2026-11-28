@@ -9,7 +9,7 @@ export function Deliveries() {
       queryKey="Deliveries"
       viewCode="diet:delivery:sign"
       module="diet"
-      columns={[{ title: '老人', dataIndex: 'elderId' }, { title: '状态', dataIndex: 'status', dict: 'delivery_status' }]}
+      columns={[{ title: '老人', dataIndex: 'elderName' }, { title: '状态', dataIndex: 'status', dict: 'delivery_status' }]}
       fields={[]}
       actions={['delivered', 'refused', 'undelivered'].map((status) => ({
         label: status === 'delivered' ? '签收' : status === 'refused' ? '拒收' : '未送达',

@@ -1,6 +1,7 @@
 import { actor } from '../lib/context.js'
 import { ApiError } from '../lib/errors.js'
 import { blocked, changed, removed } from '../lib/revise.js'
+import { withElderName } from '../lib/elder-name.js'
 import { parseDate } from '../lib/ids.js'
 import { getDb, transaction, type Db } from '../repositories/db.js'
 import { assertOrgWritable } from './access.js'
@@ -169,10 +170,11 @@ export async function saveDietPlan(input: { elderId: string; admissionId?: strin
 }
 
 export async function listDeliveries(date?: string) {
-  return getDb().dietDelivery.findMany({
+  const rows = await getDb().dietDelivery.findMany({
     where: { orgId: org(), deleted: false, ...(date ? { deliveryDate: parseDate(date) } : {}) },
     orderBy: [{ floorId: 'asc' }, { bedId: 'asc' }],
   })
+  return withElderName(rows)
 }
 
 export async function signDelivery(id: bigint, status: string, remark?: string) {

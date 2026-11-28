@@ -6,7 +6,7 @@ import { readDate, showCell } from '../../components/display'
 import { ElderSelect } from '../../components/Selects'
 
 interface OrderItem { id: string; drugName: string; status: string }
-interface Order { id: string; orderNo: string; status: string; elderId: string; items: OrderItem[] }
+interface Order { id: string; orderNo: string; status: string; elderName: string | null; items: OrderItem[] }
 
 export function Orders() {
   const client = useQueryClient()
@@ -70,7 +70,7 @@ export function Orders() {
         }}
         columns={[
           { title: '单号', dataIndex: 'orderNo' },
-          { title: '老人', dataIndex: 'elderId' },
+          { title: '老人', dataIndex: 'elderName', render: (value: string | null) => value && value !== '' ? value : '-' },
           { title: '状态', dataIndex: 'status', render: (value) => showCell(value, { dict: 'order_status' }) },
           {
             title: '操作',

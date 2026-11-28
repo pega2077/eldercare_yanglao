@@ -14,7 +14,7 @@ export function Events() {
       viewCode="ae:event:view"
       module="ae"
       serverPage
-      columns={[{ title: '单号', dataIndex: 'eventNo' }, { title: '时间', dataIndex: 'occurAt', kind: 'datetime' }, { title: '经过', dataIndex: 'description' }, { title: '状态', dataIndex: 'status', dict: 'ae_status' }]}
+      columns={[{ title: '单号', dataIndex: 'eventNo' }, { title: '老人', dataIndex: 'elderName' }, { title: '时间', dataIndex: 'occurAt', kind: 'datetime' }, { title: '经过', dataIndex: 'description' }, { title: '状态', dataIndex: 'status', dict: 'ae_status' }]}
       fields={[
         { name: 'eventTypeId', label: '类型', required: true, kind: 'select', options: (types.data ?? []).map((item) => ({ value: item.id, label: item.name })) },
         { name: 'elderId', label: '老人', kind: 'elder' },
