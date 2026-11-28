@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1179.0",
     "@yanglao/prisma": "workspace:*",
     "@yanglao/shared": "workspace:*",
     "bcrypt": "^5.1.1",

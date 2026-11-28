@@ -2,7 +2,6 @@ import { BIZ_PREFIX } from '@yanglao/shared'
 import { actor, hasPerm } from '../lib/context.js'
 import { ApiError } from '../lib/errors.js'
 import { parseDate } from '../lib/ids.js'
-import { maskIdCard, maskPhone } from '../lib/serialize.js'
 import { blocked, changed, removed } from '../lib/revise.js'
 import { getDb, rethrow, transaction } from '../repositories/db.js'
 import { assertOrgWritable } from './access.js'
@@ -10,10 +9,6 @@ import { auditLog } from './audit.js'
 import { allocateNo, groupIdOf } from './tenant.js'
 
 const org = () => actor().orgId
-
-function maskElder<T extends { idCard: string | null; phone: string | null }>(row: T) {
-  return { ...row, idCard: maskIdCard(row.idCard), phone: maskPhone(row.phone) }
-}
 
 export async function listElders(query: { page: number; pageSize: number; keyword?: string }) {
   const where = {
@@ -31,7 +26,7 @@ export async function listElders(query: { page: number; pageSize: number; keywor
       orderBy: { id: 'desc' },
     }),
   ])
-  return { total, page: query.page, pageSize: query.pageSize, list: rows.map(maskElder) }
+  return { total, page: query.page, pageSize: query.pageSize, list: rows }
 }
 
 export async function createElder(input: {
@@ -92,7 +87,7 @@ export async function createElder(input: {
       return elder
     })
     await auditLog({ module: 'eld', action: 'create', bizType: 'elder', bizId: row.id, summary: row.archiveNo })
-    return maskElder(row)
+    return row
   } catch (error) {
     rethrow(error)
   }
@@ -112,34 +107,89 @@ export async function getElder(id: bigint) {
       examRecords: { where: { deleted: false }, include: { results: true } },
       dietPlans: { where: { deleted: false } },
       taboos: { where: { deleted: false } },
+      careLevel: { select: { id: true, name: true } },
     },
   })
   if (!row) throw new ApiError(404, '档案不存在')
   const fullMedical = hasPerm('eld:medical:view')
   return {
-    ...maskElder(row),
-    contacts: row.contacts.map((item) => ({ ...item, phone: maskPhone(item.phone) })),
+    ...row,
     medicalRecords: fullMedical ? row.medicalRecords : [],
     prescriptions: fullMedical ? row.prescriptions : [],
   }
 }
 
-export async function updateElder(id: bigint, version: number, input: Record<string, string | undefined>) {
-  const result = await getDb().eldElder.updateMany({
-    where: { id, orgId: org(), version, deleted: false },
-    data: {
-      name: input.name,
-      gender: input.gender,
-      ...(input.phone && !input.phone.includes('*') ? { phone: input.phone } : {}),
-      address: input.address,
-      allergy: input.allergy,
-      missingContactReason: input.missingContactReason,
-      remark: input.remark,
-      updatedBy: actor().userId,
-      version: { increment: 1 },
-    },
+function keptText(value: string | null | undefined, current: string | null): string | null {
+  if (value == null) return value === undefined ? current : null
+  const trimmed = value.trim()
+  return trimmed ? trimmed : null
+}
+
+function keptSecret(value: string | null | undefined, current: string | null): string | null {
+  if (value === undefined || (value != null && value.includes('*'))) return current
+  return keptText(value, current)
+}
+
+export async function updateElder(id: bigint, version: number, input: {
+  name: string
+  gender?: string | null
+  birthDate?: string | null
+  idCard?: string | null
+  nation?: string | null
+  maritalStatus?: string | null
+  address?: string | null
+  phone?: string | null
+  photoUrl?: string | null
+  careLevelId?: string | null
+  allergy?: string | null
+  bloodType?: string | null
+  missingContactReason?: string | null
+  remark?: string | null
+}) {
+  await assertOrgWritable()
+  const current = await getDb().eldElder.findFirst({
+    where: { id, orgId: org(), deleted: false },
+    include: { contacts: { where: { deleted: false, isEmergency: true } } },
   })
-  if (result.count === 0) throw new ApiError(409, '数据已被他人修改，请刷新后重试')
+  if (!current) throw new ApiError(404, '档案不存在')
+  const name = input.name.trim()
+  if (!name) throw new ApiError(400, '请填写姓名')
+  const reason = keptText(input.missingContactReason, current.missingContactReason)
+  if (current.contacts.length === 0 && !reason) throw new ApiError(400, '无紧急联系人时必须填写待补原因')
+  const careLevelId = input.careLevelId === undefined
+    ? current.careLevelId
+    : input.careLevelId ? BigInt(input.careLevelId) : null
+  if (careLevelId) {
+    const level = await getDb().careLevel.findFirst({ where: { id: careLevelId, orgId: org(), deleted: false } })
+    if (!level) throw new ApiError(400, '护理等级不存在')
+  }
+  try {
+    const result = await getDb().eldElder.updateMany({
+      where: { id, orgId: org(), version, deleted: false },
+      data: {
+        name,
+        gender: keptText(input.gender, current.gender),
+        birthDate: input.birthDate === undefined ? current.birthDate : input.birthDate ? parseDate(input.birthDate) : null,
+        idCard: keptSecret(input.idCard, current.idCard),
+        nation: keptText(input.nation, current.nation),
+        maritalStatus: keptText(input.maritalStatus, current.maritalStatus),
+        address: keptText(input.address, current.address),
+        phone: keptSecret(input.phone, current.phone),
+        photoUrl: keptText(input.photoUrl, current.photoUrl),
+        careLevelId,
+        allergy: keptText(input.allergy, current.allergy),
+        bloodType: keptText(input.bloodType, current.bloodType),
+        missingContactReason: current.contacts.length > 0 ? null : reason,
+        remark: keptText(input.remark, current.remark),
+        updatedBy: actor().userId,
+        version: { increment: 1 },
+      },
+    })
+    if (result.count === 0) throw new ApiError(409, '数据已被他人修改，请刷新后重试')
+  } catch (error) {
+    if (error instanceof ApiError) throw error
+    rethrow(error)
+  }
   await auditLog({ module: 'eld', action: 'edit', bizType: 'elder', bizId: id, summary: '更新档案' })
   return getElder(id)
 }

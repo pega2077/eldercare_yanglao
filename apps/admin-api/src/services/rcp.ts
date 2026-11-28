@@ -2,7 +2,6 @@ import { BIZ_PREFIX } from '@yanglao/shared'
 import { actor } from '../lib/context.js'
 import { ApiError } from '../lib/errors.js'
 import { parseDate } from '../lib/ids.js'
-import { maskPhone } from '../lib/serialize.js'
 import { getDb, rethrow, transaction } from '../repositories/db.js'
 import { assertOrgWritable } from './access.js'
 import { auditLog } from './audit.js'
@@ -17,7 +16,7 @@ export async function listConsults(query: { page: number; pageSize: number }) {
     db.rcpConsultation.count({ where }),
     db.rcpConsultation.findMany({ where, skip: (query.page - 1) * query.pageSize, take: query.pageSize, orderBy: { consultAt: 'desc' } }),
   ])
-  return { total, page: query.page, pageSize: query.pageSize, list: list.map((row) => ({ ...row, phone: maskPhone(row.phone) })) }
+  return { total, page: query.page, pageSize: query.pageSize, list }
 }
 
 export async function createConsult(input: {
@@ -145,7 +144,7 @@ export async function listAppointments(query: { page: number; pageSize: number }
     db.rcpAppointment.count({ where }),
     db.rcpAppointment.findMany({ where, skip: (query.page - 1) * query.pageSize, take: query.pageSize, orderBy: { apptDate: 'desc' } }),
   ])
-  return { total, page: query.page, pageSize: query.pageSize, list: list.map((row) => ({ ...row, phone: maskPhone(row.phone) })) }
+  return { total, page: query.page, pageSize: query.pageSize, list }
 }
 
 export async function createAppointment(input: { apptType: string; visitorName: string; phone?: string; elderId?: string; apptDate: string; timeSlot?: string; peopleCount?: number; consultId?: string; remark?: string }) {

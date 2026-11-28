@@ -1,22 +1,62 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, DatePicker, Descriptions, Form, Input, Modal, Select, Space, Switch, Table, Tabs, message } from 'antd'
+import { ATTACHMENT_BIZ, DICTS, type Page } from '@yanglao/shared'
+import { Button, Col, DatePicker, Descriptions, Form, Image, Input, Modal, Popconfirm, Row, Select, Space, Switch, Table, Tabs, message } from 'antd'
 import type { Dayjs } from 'dayjs'
 import { useParams } from 'react-router-dom'
 import { useState } from 'react'
 import { apiGet, apiSend } from '../../api'
-import { readDate, showCell } from '../../components/display'
+import { formatFileSize, readDate, showCell, toPickerValue } from '../../components/display'
+import { FileUpload, type AttachmentRecord } from '../../components/FileUpload'
 import { Perm } from '../../components/Perm'
+
+const GENDER = DICTS.find((item) => item.code === 'gender')?.items.map((item) => ({ value: item.code, label: item.label })) ?? []
+const MARITAL = [
+  { value: 'unmarried', label: '未婚' },
+  { value: 'married', label: '已婚' },
+  { value: 'divorced', label: '离异' },
+  { value: 'widowed', label: '丧偶' },
+]
+const BLOOD = [
+  { value: 'A', label: 'A型' },
+  { value: 'B', label: 'B型' },
+  { value: 'AB', label: 'AB型' },
+  { value: 'O', label: 'O型' },
+  { value: 'unknown', label: '不详' },
+]
 
 interface Contact { id: string; name: string; relation: string | null; phone: string | null; isEmergency: boolean }
 interface Named { id: string; name?: string; title?: string; diagnosis?: string; content?: string; drugName?: string }
+interface ProfileForm {
+  name: string
+  gender?: string
+  birthDate?: Dayjs
+  idCard?: string
+  nation?: string
+  maritalStatus?: string
+  bloodType?: string
+  phone?: string
+  address?: string
+  allergy?: string
+  careLevelId?: string
+  missingContactReason?: string
+  remark?: string
+}
 interface Elder {
   archiveNo: string
   name: string
   gender: string | null
+  birthDate: string | null
   idCard: string | null
+  nation: string | null
+  maritalStatus: string | null
+  bloodType: string | null
   phone: string | null
   address: string | null
+  photoUrl: string | null
+  careLevelId: string | null
+  careLevel: { id: string; name: string } | null
   allergy: string | null
+  remark: string | null
   missingContactReason: string | null
   status: string
   version: number
@@ -29,68 +69,195 @@ interface Elder {
   taboos: { id: string; content: string }[]
 }
 
+function choice(options: { value: string; label: string }[], value: string | null | undefined) {
+  if (value == null || value === '') return '-'
+  return options.find((item) => item.value === value)?.label ?? value
+}
+
+function textOf(value: string | null | undefined) {
+  return value == null || value.trim() === '' ? '-' : value
+}
+
 export function ElderDetail() {
   const { id = '' } = useParams()
   const client = useQueryClient()
   const query = useQuery({ queryKey: ['elder', id], queryFn: () => apiGet<Elder>(`/api/elders/${id}`) })
   const items = useQuery({ queryKey: ['exam-items'], queryFn: () => apiGet<{ id: string; name: string; status: string }[]>('/api/eld/exam-items') })
+  const levels = useQuery({ queryKey: ['care-levels'], queryFn: () => apiGet<{ id: string; name: string; status: string }[]>('/api/care/levels') })
+  const photos = useQuery({
+    queryKey: ['attachments', ATTACHMENT_BIZ.elderPhoto, id],
+    queryFn: () => apiGet<Page<AttachmentRecord>>('/api/sys/attachments', {
+      bizType: ATTACHMENT_BIZ.elderPhoto,
+      bizId: id,
+      page: 1,
+      pageSize: 1,
+    }),
+  })
+  const files = useQuery({
+    queryKey: ['attachments', ATTACHMENT_BIZ.elderFile, id],
+    queryFn: () => apiGet<Page<AttachmentRecord>>('/api/sys/attachments', {
+      bizType: ATTACHMENT_BIZ.elderFile,
+      bizId: id,
+      page: 1,
+      pageSize: 50,
+    }),
+  })
   const elder = query.data
+  const currentPhoto = photos.data?.list[0]
+  const [editing, setEditing] = useState(false)
   const [contact, setContact] = useState<Contact | null>(null)
+  const [profileForm] = Form.useForm<ProfileForm>()
   const [contactForm] = Form.useForm<{ name: string; relation?: string; phone?: string; isEmergency?: boolean }>()
+  const hasEmergency = (elder?.contacts ?? []).some((item) => item.isEmergency)
+  const levelOptions = (levels.data ?? []).filter((item) => item.status !== 'disabled').map((item) => ({ value: item.id, label: item.name }))
+  if (elder?.careLevel && !levelOptions.some((item) => item.value === elder.careLevel?.id)) {
+    levelOptions.unshift({ value: elder.careLevel.id, label: elder.careLevel.name })
+  }
+  function openProfile() {
+    profileForm.setFieldsValue({
+      name: elder?.name,
+      gender: elder?.gender ?? undefined,
+      birthDate: toPickerValue('date', elder?.birthDate) as Dayjs | undefined,
+      idCard: elder?.idCard ?? undefined,
+      nation: elder?.nation ?? undefined,
+      maritalStatus: elder?.maritalStatus ?? undefined,
+      bloodType: elder?.bloodType ?? undefined,
+      phone: elder?.phone ?? undefined,
+      address: elder?.address ?? undefined,
+      allergy: elder?.allergy ?? undefined,
+      careLevelId: elder?.careLevelId ?? undefined,
+      missingContactReason: elder?.missingContactReason ?? undefined,
+      remark: elder?.remark ?? undefined,
+    })
+    setEditing(true)
+  }
   async function refresh() {
     await client.invalidateQueries({ queryKey: ['elder', id] })
+    await client.invalidateQueries({ queryKey: ['attachments'] })
+  }
+  async function removeAttachment(row: AttachmentRecord) {
+    await apiSend('delete', `/api/sys/attachments/${row.id}`, { version: row.version })
+    message.success('已删除')
+    await refresh()
   }
   return (
     <div>
-      <h2>老人档案</h2>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h2>老人档案</h2>
+        <Perm code="eld:profile:edit">
+          <Button type="primary" onClick={openProfile}>编辑档案</Button>
+        </Perm>
+      </div>
       <Descriptions bordered column={2}>
-        <Descriptions.Item label="档案号">{elder?.archiveNo}</Descriptions.Item>
-        <Descriptions.Item label="姓名">{elder?.name}</Descriptions.Item>
-        <Descriptions.Item label="证件号">{elder?.idCard}</Descriptions.Item>
-        <Descriptions.Item label="电话">{elder?.phone}</Descriptions.Item>
+        <Descriptions.Item label="档案号">{textOf(elder?.archiveNo)}</Descriptions.Item>
+        <Descriptions.Item label="姓名">{textOf(elder?.name)}</Descriptions.Item>
+        <Descriptions.Item label="性别">{showCell(elder?.gender, { dict: 'gender' })}</Descriptions.Item>
+        <Descriptions.Item label="出生日期">{showCell(elder?.birthDate, { kind: 'date' })}</Descriptions.Item>
+        <Descriptions.Item label="证件号">{textOf(elder?.idCard)}</Descriptions.Item>
+        <Descriptions.Item label="电话">{textOf(elder?.phone)}</Descriptions.Item>
+        <Descriptions.Item label="民族">{textOf(elder?.nation)}</Descriptions.Item>
+        <Descriptions.Item label="婚姻状况">{choice(MARITAL, elder?.maritalStatus)}</Descriptions.Item>
+        <Descriptions.Item label="血型">{choice(BLOOD, elder?.bloodType)}</Descriptions.Item>
+        <Descriptions.Item label="护理等级">{textOf(elder?.careLevel?.name)}</Descriptions.Item>
+        <Descriptions.Item label="地址" span={2}>{textOf(elder?.address)}</Descriptions.Item>
+        <Descriptions.Item label="过敏史" span={2}>{textOf(elder?.allergy)}</Descriptions.Item>
+        <Descriptions.Item label="照片" span={2}>
+          {elder?.photoUrl ? (
+            <Space>
+              <Image src={elder.photoUrl} width={96} />
+              {currentPhoto ? (
+                <Perm code="eld:profile:edit">
+                  <Popconfirm title="确定删除照片？" onConfirm={async () => {
+                    try {
+                      await removeAttachment(currentPhoto)
+                    } catch (error) {
+                      message.error(error instanceof Error ? error.message : '删除失败')
+                    }
+                  }}>
+                    <Button size="small" danger>删除照片</Button>
+                  </Popconfirm>
+                </Perm>
+              ) : null}
+            </Space>
+          ) : '-'}
+        </Descriptions.Item>
         <Descriptions.Item label="状态">{showCell(elder?.status, { dict: 'elder_status' })}</Descriptions.Item>
+        <Descriptions.Item label="待补原因">{textOf(elder?.missingContactReason)}</Descriptions.Item>
+        <Descriptions.Item label="备注" span={2}>{textOf(elder?.remark)}</Descriptions.Item>
       </Descriptions>
-      <Perm code="eld:profile:edit">
-        <Space style={{ marginTop: 12 }}>
-          <Button onClick={async () => {
-            const full = await apiGet<{ idCard: string | null; phone: string | null }>(`/api/elders/${id}/sensitive`)
-            message.info(`证件 ${full.idCard ?? ''} 电话 ${full.phone ?? ''}`)
-          }}>查看全文</Button>
-        </Space>
+      <Modal
+        title="编辑档案"
+        open={editing}
+        width={760}
+        onCancel={() => setEditing(false)}
+        onOk={() => profileForm.submit()}
+        okText="保存"
+        destroyOnClose
+      >
         <Form
-          key={elder?.version ?? 'elder'}
-          layout="inline"
-          style={{ marginTop: 12 }}
-          initialValues={{
-            name: elder?.name,
-            gender: elder?.gender ?? undefined,
-            address: elder?.address ?? undefined,
-            allergy: elder?.allergy ?? undefined,
-            missingContactReason: elder?.missingContactReason ?? undefined,
-          }}
-          onFinish={async (values: { name: string; gender?: string; phone?: string; address?: string; allergy?: string; missingContactReason?: string }) => {
+          form={profileForm}
+          layout="vertical"
+          onFinish={async (values) => {
             try {
-              const payload: Record<string, unknown> = { ...values, version: elder?.version ?? 0 }
-              if (!values.phone) delete payload.phone
-              await apiSend('patch', `/api/elders/${id}`, payload)
+              await apiSend('patch', `/api/elders/${id}`, {
+                version: elder?.version ?? 0,
+                name: values.name,
+                gender: values.gender ?? null,
+                birthDate: readDate(values.birthDate) ?? null,
+                idCard: values.idCard ?? null,
+                nation: values.nation ?? null,
+                maritalStatus: values.maritalStatus ?? null,
+                bloodType: values.bloodType ?? null,
+                phone: values.phone ?? null,
+                address: values.address ?? null,
+                allergy: values.allergy ?? null,
+                careLevelId: values.careLevelId ?? null,
+                missingContactReason: values.missingContactReason ?? null,
+                remark: values.remark ?? null,
+              })
               message.success('已保存档案')
+              setEditing(false)
               await refresh()
             } catch (error) {
               message.error(error instanceof Error ? error.message : '保存失败')
             }
           }}
         >
-          <Form.Item name="name" rules={[{ required: true, message: '请填写姓名' }]}><Input placeholder="姓名" /></Form.Item>
-          <Form.Item name="gender">
-            <Select allowClear style={{ width: 100 }} placeholder="性别" options={[{ value: 'male', label: '男' }, { value: 'female', label: '女' }]} />
-          </Form.Item>
-          <Form.Item name="phone"><Input placeholder="新电话，留空不改" /></Form.Item>
-          <Form.Item name="address"><Input placeholder="地址" /></Form.Item>
-          <Form.Item name="allergy"><Input placeholder="过敏史" /></Form.Item>
-          <Form.Item name="missingContactReason"><Input placeholder="待补原因" /></Form.Item>
-          <Button type="primary" htmlType="submit">保存基本信息</Button>
+          <Row gutter={16}>
+            <Col span={12}><Form.Item name="name" label="姓名" rules={[{ required: true, message: '请填写姓名' }]}><Input maxLength={50} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="gender" label="性别"><Select allowClear options={GENDER} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="birthDate" label="出生日期"><DatePicker style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="idCard" label="证件号"><Input maxLength={32} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="phone" label="电话"><Input maxLength={30} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="nation" label="民族"><Input maxLength={32} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="maritalStatus" label="婚姻状况"><Select allowClear options={MARITAL} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="bloodType" label="血型"><Select allowClear options={BLOOD} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="careLevelId" label="护理等级"><Select allowClear options={levelOptions} /></Form.Item></Col>
+            <Col span={12}>
+              <Form.Item name="missingContactReason" label="待补原因" rules={hasEmergency ? [] : [{ required: true, message: '无紧急联系人时必须填写待补原因' }]}>
+                <Input maxLength={200} />
+              </Form.Item>
+            </Col>
+            <Col span={24}><Form.Item name="address" label="地址"><Input maxLength={200} /></Form.Item></Col>
+            <Col span={24}><Form.Item name="allergy" label="过敏史"><Input.TextArea rows={2} maxLength={500} /></Form.Item></Col>
+            <Col span={24}>
+              <Form.Item label="照片">
+                {elder?.photoUrl ? <Image src={elder.photoUrl} width={96} style={{ marginBottom: 8 }} /> : null}
+                <FileUpload
+                  bizType={ATTACHMENT_BIZ.elderPhoto}
+                  bizId={id}
+                  kind="image"
+                  onUploaded={async () => {
+                    message.success('已上传照片')
+                    await refresh()
+                  }}
+                />
+              </Form.Item>
+            </Col>
+            <Col span={24}><Form.Item name="remark" label="备注"><Input.TextArea rows={2} maxLength={500} /></Form.Item></Col>
+          </Row>
         </Form>
-      </Perm>
+      </Modal>
       <Tabs
         style={{ marginTop: 16 }}
         items={[
@@ -126,7 +293,7 @@ export function ElderDetail() {
                       render: (_value, row) => (
                         <Perm code="eld:profile:edit">
                           <Space>
-                            <Button size="small" onClick={() => { setContact(row); contactForm.setFieldsValue({ name: row.name, relation: row.relation ?? undefined, isEmergency: row.isEmergency }) }}>编辑</Button>
+                            <Button size="small" onClick={() => { setContact(row); contactForm.setFieldsValue({ name: row.name, relation: row.relation ?? undefined, phone: row.phone ?? undefined, isEmergency: row.isEmergency }) }}>编辑</Button>
                             <Button size="small" danger onClick={async () => {
                               try {
                                 await apiSend('delete', `/api/elders/${id}/contacts/${row.id}`)
@@ -243,6 +410,62 @@ export function ElderDetail() {
               </>
             ),
           },
+          {
+            key: 'files',
+            label: '附件',
+            children: (
+              <>
+                <Perm code="eld:profile:edit">
+                  <div style={{ marginBottom: 12 }}>
+                    <FileUpload
+                      bizType={ATTACHMENT_BIZ.elderFile}
+                      bizId={id}
+                      kind="file"
+                      onUploaded={async () => {
+                        message.success('已上传附件')
+                        await refresh()
+                      }}
+                    />
+                  </div>
+                </Perm>
+                <Table
+                  rowKey="id"
+                  loading={files.isLoading}
+                  dataSource={files.data?.list ?? []}
+                  pagination={false}
+                  columns={[
+                    { title: '文件名', dataIndex: 'fileName' },
+                    { title: '大小', dataIndex: 'fileSize', render: (value: string) => formatFileSize(value) },
+                    { title: '上传时间', dataIndex: 'createdAt', render: (value: string) => showCell(value, { kind: 'datetime' }) },
+                    {
+                      title: '文件',
+                      dataIndex: 'fileUrl',
+                      render: (value: string, row) => row.mimeType?.startsWith('image/')
+                        ? <Image src={value} width={48} />
+                        : <a href={value} target="_blank" rel="noreferrer">打开</a>,
+                    },
+                    {
+                      title: '操作',
+                      dataIndex: 'id',
+                      render: (_value, row) => (
+                        <Perm code="eld:profile:edit">
+                          <Popconfirm title="确定删除该附件？" onConfirm={async () => {
+                            try {
+                              await removeAttachment(row)
+                            } catch (error) {
+                              message.error(error instanceof Error ? error.message : '删除失败')
+                            }
+                          }}>
+                            <Button size="small" danger>删除</Button>
+                          </Popconfirm>
+                        </Perm>
+                      ),
+                    },
+                  ]}
+                />
+              </>
+            ),
+          },
         ]}
       />
       <Modal
@@ -274,7 +497,7 @@ export function ElderDetail() {
         >
           <Form.Item name="name" label="姓名" rules={[{ required: true, message: '请填写姓名' }]}><Input /></Form.Item>
           <Form.Item name="relation" label="关系"><Input /></Form.Item>
-          <Form.Item name="phone" label="电话"><Input placeholder="留空则不修改" /></Form.Item>
+          <Form.Item name="phone" label="电话"><Input maxLength={30} /></Form.Item>
           <Form.Item name="isEmergency" label="紧急联系人" valuePropName="checked"><Switch /></Form.Item>
         </Form>
       </Modal>

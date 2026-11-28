@@ -28,6 +28,12 @@ export async function apiGet<T>(url: string, params?: Record<string, unknown>): 
   return response.data.data
 }
 
+export async function apiUpload<T>(url: string, body: FormData): Promise<T> {
+  const response = await http.post<ApiResponse<T>>(url, body)
+  if (response.data.code !== 0) throw new Error(response.data.message)
+  return response.data.data
+}
+
 export async function apiSend<T>(method: 'post' | 'patch' | 'put' | 'delete', url: string, body?: unknown): Promise<T> {
   const response = await http.request<ApiResponse<T>>({ method, url, data: body })
   if (response.data.code !== 0) throw new Error(response.data.message)

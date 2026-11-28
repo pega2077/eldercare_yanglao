@@ -32,3 +32,7 @@ Thumbs.db
 ehthumbs.db
 Desktop.ini
 .idea
+scripts/zentao/Invoke-PendingZentaoBug.ps1
+scripts/zentao/Invoke-ZentaoBrowserTest.ps1
+scripts/zentao/Register-PendingBugTask.ps1
+scripts/zentao/ZentaoAgent.ps1

@@ -41,6 +41,14 @@ export function formatDateTime(value: unknown): string {
   return date.format('YYYY-MM-DD HH:mm')
 }
 
+export function formatFileSize(value: unknown): string {
+  const size = Number(value)
+  if (!Number.isFinite(size) || size < 0) return '-'
+  if (size < 1024) return `${size} B`
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
+  return `${(size / 1024 / 1024).toFixed(1)} MB`
+}
+
 export function formatTime(value: unknown): string {
   return clockOf(value) ?? '-'
 }

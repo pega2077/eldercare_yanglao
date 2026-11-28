@@ -15,15 +15,3 @@ export function serialize(value: unknown): unknown {
   }
   return value
 }
-
-export function maskIdCard(value: string | null | undefined): string | null {
-  if (!value) return value ?? null
-  if (value.length <= 8) return '****'
-  return `${value.slice(0, 3)}********${value.slice(-4)}`
-}
-
-export function maskPhone(value: string | null | undefined): string | null {
-  if (!value) return value ?? null
-  if (value.length <= 7) return '****'
-  return `${value.slice(0, 3)}****${value.slice(-4)}`
-}

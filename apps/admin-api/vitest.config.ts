@@ -12,6 +12,7 @@ export default defineConfig({
       UPLOAD_DIR: 'uploads',
       CORS_ORIGIN: 'http://localhost:5173',
       ENABLE_SCHEDULER: 'false',
+      STORAGE_DRIVER: 'local',
     },
   },
 })

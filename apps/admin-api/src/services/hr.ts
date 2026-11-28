@@ -105,7 +105,7 @@ export async function listEmployees(query: { page: number; pageSize: number; key
     total,
     page: query.page,
     pageSize: query.pageSize,
-    list: list.map((row) => ({ ...row, idCard: row.idCard ? `${row.idCard.slice(0, 3)}********` : null, phone: row.phone ? `${row.phone.slice(0, 3)}****` : null })),
+    list,
   }
 }
 

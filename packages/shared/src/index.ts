@@ -1,4 +1,6 @@
 export type { ApiResponse, Page, Id } from './api.js'
+export type { AttachmentBizType } from './attachment.js'
+export { ATTACHMENT_BIZ, ATTACHMENT_BIZ_TYPES, attachmentBizLabel } from './attachment.js'
 export { BIZ_PREFIX } from './api.js'
 export type { DictSeed, DictSeedItem } from './dicts.js'
 export { DICTS } from './dicts.js'

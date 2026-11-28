@@ -37,6 +37,7 @@ import { Appointments } from './rcp/Appointments'
 import { Consultations } from './rcp/Consultations'
 import { Visits } from './rcp/Visits'
 import { Reports } from './rpt/Reports'
+import { Attachments } from './sys/Attachments'
 import { Dicts } from './sys/Dicts'
 import { Logs } from './sys/Logs'
 import { Roles } from './sys/Roles'
@@ -47,6 +48,7 @@ export const pages: Record<string, ComponentType> = {
   '/sys/users': Users,
   '/sys/roles': Roles,
   '/sys/logs': Logs,
+  '/sys/attachments': Attachments,
   '/sys/dicts': Dicts,
   '/hr/departments': Departments,
   '/hr/positions': Positions,

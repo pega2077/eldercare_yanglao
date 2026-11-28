@@ -1,14 +1,15 @@
+import { ATTACHMENT_BIZ_TYPES } from '@yanglao/shared'
 import { Router } from 'express'
 import multer from 'multer'
-import path from 'node:path'
-import sharp from 'sharp'
 import { z } from 'zod'
 import { env } from '../config/env.js'
+import { ApiError } from '../lib/errors.js'
 import { ok } from '../lib/http.js'
 import { toId } from '../lib/ids.js'
 import { asyncHandler, requireAuth, requireOrg, requirePermission, validate } from '../middlewares/common.js'
 import { actor } from '../lib/context.js'
 import { getDb } from '../repositories/db.js'
+import * as attachment from '../services/attachment.js'
 import * as auth from '../services/auth.js'
 import * as org from '../services/org.js'
 import * as sys from '../services/sys.js'
@@ -25,9 +26,37 @@ import * as ae from '../services/ae.js'
 import * as rpt from '../services/rpt.js'
 import { pageQuery } from '../validators/common.js'
 
-const upload = multer({ dest: env.UPLOAD_DIR })
+const upload = multer({ dest: env.UPLOAD_DIR, limits: { fileSize: 20 * 1024 * 1024 } })
 const page = z.object({ query: pageQuery })
 const idBody = z.object({ params: z.object({ id: z.string().regex(/^\d+$/) }), body: z.record(z.unknown()) })
+const clearable = (max: number) => z.string().trim().max(max).nullish().transform((value) => {
+  if (value == null) return value
+  return value.length > 0 ? value : null
+})
+const elderUpdate = z.object({
+  params: z.object({ id: z.string().regex(/^\d+$/, '编号不正确') }),
+  body: z.object({
+    version: z.coerce.number().int(),
+    name: z.string().trim().min(1, '请填写姓名').max(50),
+    gender: clearable(16),
+    birthDate: clearable(10),
+    idCard: clearable(32),
+    nation: clearable(32),
+    maritalStatus: clearable(16),
+    address: clearable(200),
+    phone: clearable(30),
+    photoUrl: clearable(500),
+    careLevelId: z.union([
+      z.string().regex(/^\d+$/, '护理等级不正确'),
+      z.literal('').transform(() => null),
+      z.null(),
+    ]).optional(),
+    allergy: clearable(500),
+    bloodType: clearable(8),
+    missingContactReason: clearable(200),
+    remark: clearable(500),
+  }),
+})
 
 export const api = Router()
 
@@ -107,32 +136,31 @@ guarded.delete('/sys/dicts/items/:id', requirePermission('sys:user:edit'), async
 }))
 guarded.get('/sys/dicts/items', requirePermission('sys:user:edit'), asyncHandler(async (_req, res) => ok(res, await sys.listDictTypes())))
 
-guarded.post('/sys/attachments', upload.single('file'), asyncHandler(async (req, res) => {
-  if (!req.file) {
-    res.status(400).json({ code: 400, message: '请选择文件', data: null })
-    return
-  }
-  let fileUrl = `/uploads/${req.file.filename}`
-  let size = req.file.size
-  if (req.file.mimetype.startsWith('image/')) {
-    const target = path.join(env.UPLOAD_DIR, `${req.file.filename}.jpg`)
-    await sharp(req.file.path).rotate().resize({ width: 1600, withoutEnlargement: true }).jpeg({ quality: 80 }).toFile(target)
-    fileUrl = `/uploads/${req.file.filename}.jpg`
-    size = (await sharp(target).metadata()).size ?? size
-  }
-  const row = await getDb().sysAttachment.create({
-    data: {
-      orgId: actor().orgId,
-      bizType: String(req.body.bizType ?? 'file'),
-      bizId: BigInt(String(req.body.bizId ?? '0')),
-      fileName: req.file.originalname,
-      fileUrl,
-      fileSize: BigInt(size),
-      mimeType: req.file.mimetype,
-      createdBy: actor().userId,
-    },
-  })
-  ok(res, row)
+guarded.get('/sys/attachments', validate(z.object({
+  query: pageQuery.extend({
+    bizType: z.string().optional(),
+    bizId: z.string().regex(/^\d+$/, '业务编号不正确').optional(),
+  }).refine((query) => !query.bizId || Boolean(query.bizType), { message: '请同时指定业务类型', path: ['bizType'] }),
+})), asyncHandler(async (_req, res) => {
+  const input = res.locals.input as { query: { page: number; pageSize: number; keyword?: string; bizType?: string; bizId?: string } }
+  ok(res, await attachment.listAttachments(input.query))
+}))
+guarded.post('/sys/attachments', upload.single('file'), validate(z.object({
+  body: z.object({
+    bizType: z.enum(ATTACHMENT_BIZ_TYPES),
+    bizId: z.string().regex(/^\d+$/, '业务编号不正确'),
+  }),
+})), asyncHandler(async (req, res) => {
+  if (!req.file) throw new ApiError(400, '请选择文件')
+  const input = res.locals.input as { body: { bizType: string; bizId: string } }
+  ok(res, await attachment.createAttachment(req.file, input.body))
+}))
+guarded.delete('/sys/attachments/:id', validate(z.object({
+  params: z.object({ id: z.string().regex(/^\d+$/, '编号不正确') }),
+  body: z.object({ version: z.coerce.number().int() }),
+})), asyncHandler(async (_req, res) => {
+  const input = res.locals.input as { params: { id: string }; body: { version: number } }
+  ok(res, await attachment.deleteAttachment(toId(input.params.id), input.body.version))
 }))
 
 guarded.get('/hr/departments', requirePermission('hr:department:view'), asyncHandler(async (_req, res) => ok(res, await hr.listDepartments())))
@@ -199,7 +227,10 @@ guarded.get('/elders', requirePermission('eld:profile:view'), validate(page), as
 }))
 guarded.post('/elders', requirePermission('eld:profile:create'), asyncHandler(async (req, res) => ok(res, await elder.createElder(req.body))))
 guarded.get('/elders/:id', requirePermission('eld:profile:view'), asyncHandler(async (req, res) => ok(res, await elder.getElder(toId(req.params.id)))))
-guarded.patch('/elders/:id', requirePermission('eld:profile:edit'), asyncHandler(async (req, res) => ok(res, await elder.updateElder(toId(req.params.id), Number(req.body.version), req.body))))
+guarded.patch('/elders/:id', requirePermission('eld:profile:edit'), validate(elderUpdate), asyncHandler(async (_req, res) => {
+  const input = res.locals.input as z.infer<typeof elderUpdate>
+  ok(res, await elder.updateElder(toId(input.params.id), input.body.version, input.body))
+}))
 guarded.get('/elders/:id/sensitive', requirePermission('eld:profile:edit'), asyncHandler(async (req, res) => ok(res, await elder.revealElder(toId(req.params.id)))))
 guarded.post('/elders/:id/contacts', requirePermission('eld:profile:edit'), asyncHandler(async (req, res) => ok(res, await elder.saveContact(toId(req.params.id), req.body))))
 guarded.patch('/elders/:id/contacts', requirePermission('eld:profile:edit'), asyncHandler(async (req, res) => ok(res, await elder.saveContact(toId(req.params.id), req.body))))
