@@ -52,6 +52,11 @@ services:
       dockerfile: apps/admin/Dockerfile
     ports:
       - "${WEB_PORT:-8080}:80"
+    networks:
+      default: {}
+      pegashop:
+        aliases:
+          - yanglao-web
     depends_on:
       - api
     restart: unless-stopped
@@ -59,3 +64,8 @@ services:
 volumes:
   pgdata:
   uploads:
+
+networks:
+  pegashop:
+    external: true
+    name: pegashop_pegashop

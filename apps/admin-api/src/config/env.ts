@@ -12,7 +12,9 @@ const schema = z.object({
   JWT_REFRESH_SECRET: z.string().min(16),
   PORT: z.coerce.number().int().positive(),
   UPLOAD_DIR: z.string().min(1),
-  CORS_ORIGIN: z.string().min(1),
+  CORS_ORIGIN: z.string().min(1)
+    .transform((value) => value.split(',').map((item) => item.trim()).filter((item) => item.length > 0))
+    .refine((items) => items.length > 0, { message: 'CORS_ORIGIN 不能为空' }),
   ENABLE_SCHEDULER: z.enum(['true', 'false']).transform((value) => value === 'true'),
   STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
   S3_ENDPOINT: z.string().optional(),

@@ -4,7 +4,7 @@ set -eu
 cd /opt/yanglao
 
 WEB_PORT="${WEB_PORT:-8080}"
-PUBLIC_ORIGIN="${PUBLIC_ORIGIN:-http://139.224.74.241:${WEB_PORT}}"
+PUBLIC_ORIGIN="${PUBLIC_ORIGIN:-https://yanglao.pegamob.com,http://yanglao.pegamob.com}"
 
 install_docker() {
   echo "未找到 docker，正在安装..."
@@ -197,6 +197,28 @@ wait_for_health() {
   echo "健康检查通过"
 }
 
+ensure_domain_gateway() {
+  conf=/root/code/pegashop/docker/nginx/gateway.conf
+  snippet=/opt/yanglao/deploy/yanglao.pegamob.com.conf
+  if [ ! -f "$conf" ] || [ ! -f "$snippet" ]; then
+    echo "未找到共享网关配置，跳过域名转发"
+    return 0
+  fi
+  if ! docker network inspect pegashop_pegashop >/dev/null 2>&1; then
+    echo "未找到 pegashop 网络，跳过域名转发"
+    return 0
+  fi
+  if ! grep -q 'server_name yanglao.pegamob.com;' "$conf"; then
+    printf '\n' >> "$conf"
+    cat "$snippet" >> "$conf"
+  fi
+  if docker ps --format '{{.Names}}' | grep -qx 'pegashop-gateway-1'; then
+    docker exec pegashop-gateway-1 nginx -t
+    docker exec pegashop-gateway-1 nginx -s reload
+    echo "已接入域名 yanglao.pegamob.com"
+  fi
+}
+
 ensure_docker
 ensure_env
 sync_public_env
@@ -220,4 +242,5 @@ fi
 echo "启动服务..."
 docker compose up -d
 wait_for_health
+ensure_domain_gateway
 docker compose ps

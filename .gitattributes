@@ -1,4 +1,5 @@
 scripts/remote-up.sh text eol=lf
+deploy/yanglao.pegamob.com.conf text eol=lf
 apps/admin-api/Dockerfile text eol=lf
 apps/admin/Dockerfile text eol=lf
 apps/admin/nginx.conf text eol=lf
