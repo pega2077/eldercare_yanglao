@@ -1,0 +1,14 @@
+node_modules
+**/node_modules
+dist
+**/dist
+.git
+packages/prisma/generated
+uploads
+**/.env
+**/.env.*
+!**/.env.example
+coverage
+*.log
+scripts/zentao/runs
+.seeded

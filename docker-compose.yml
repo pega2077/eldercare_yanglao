@@ -1,0 +1,61 @@
+name: yanglao
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: yanglao
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d yanglao"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  api:
+    image: yanglao-api:local
+    build:
+      context: .
+      dockerfile: apps/admin-api/Dockerfile
+    env_file:
+      - .env
+    volumes:
+      - uploads:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  migrate:
+    image: yanglao-api:local
+    build:
+      context: .
+      dockerfile: apps/admin-api/Dockerfile
+    env_file:
+      - .env
+    profiles:
+      - tools
+    command: ["pnpm", "--filter", "@yanglao/prisma", "migrate:deploy"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  web:
+    image: yanglao-web:local
+    build:
+      context: .
+      dockerfile: apps/admin/Dockerfile
+    ports:
+      - "80:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  uploads:

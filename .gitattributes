@@ -1,0 +1,7 @@
+scripts/remote-up.sh text eol=lf
+apps/admin-api/Dockerfile text eol=lf
+apps/admin/Dockerfile text eol=lf
+apps/admin/nginx.conf text eol=lf
+docker-compose.yml text eol=lf
+.dockerignore text eol=lf
+.env.example text eol=lf
