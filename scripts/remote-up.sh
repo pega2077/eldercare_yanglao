@@ -3,7 +3,8 @@ set -eu
 
 cd /opt/yanglao
 
-PUBLIC_ORIGIN="${PUBLIC_ORIGIN:-http://139.224.74.241}"
+WEB_PORT="${WEB_PORT:-8080}"
+PUBLIC_ORIGIN="${PUBLIC_ORIGIN:-http://139.224.74.241:${WEB_PORT}}"
 
 install_docker() {
   echo "未找到 docker，正在安装..."
@@ -123,11 +124,25 @@ JWT_SECRET=${jwt_secret}
 JWT_REFRESH_SECRET=${jwt_refresh}
 PORT=4000
 UPLOAD_DIR=/app/uploads
+WEB_PORT=${WEB_PORT}
 CORS_ORIGIN=${PUBLIC_ORIGIN}
 ENABLE_SCHEDULER=true
 STORAGE_DRIVER=local
 EOF
   chmod 600 .env
+}
+
+sync_public_env() {
+  if grep -q '^CORS_ORIGIN=' .env; then
+    sed -i "s|^CORS_ORIGIN=.*|CORS_ORIGIN=${PUBLIC_ORIGIN}|" .env
+  else
+    echo "CORS_ORIGIN=${PUBLIC_ORIGIN}" >> .env
+  fi
+  if grep -q '^WEB_PORT=' .env; then
+    sed -i "s|^WEB_PORT=.*|WEB_PORT=${WEB_PORT}|" .env
+  else
+    echo "WEB_PORT=${WEB_PORT}" >> .env
+  fi
 }
 
 wait_for_postgres() {
@@ -166,7 +181,7 @@ wait_for_health() {
   ok=0
   i=0
   while [ "$i" -lt 30 ]; do
-    if curl -fsS http://127.0.0.1/api/health | grep -q '"code":0'; then
+    if curl -fsS "http://127.0.0.1:${WEB_PORT}/api/health" | grep -q '"code":0'; then
       ok=1
       break
     fi
@@ -184,6 +199,7 @@ wait_for_health() {
 
 ensure_docker
 ensure_env
+sync_public_env
 
 echo "构建镜像..."
 docker compose build

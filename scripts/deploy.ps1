@@ -2,7 +2,8 @@
 param(
   [string]$Server = "139.224.74.241",
   [string]$User = "root",
-  [string]$RemoteDir = "/opt/yanglao"
+  [string]$RemoteDir = "/opt/yanglao",
+  [int]$WebPort = 8080
 )
 
 $ErrorActionPreference = "Stop"
@@ -148,10 +149,11 @@ if ($LASTEXITCODE -ne 0) {
   throw "上传源码包失败"
 }
 
-$remote = "mkdir -p '$RemoteDir' && tar -xf /tmp/yanglao-deploy.tar -C '$RemoteDir' && rm -f /tmp/yanglao-deploy.tar && PUBLIC_ORIGIN='http://$Server' sh '$RemoteDir/scripts/remote-up.sh'"
+$origin = "http://${Server}:$WebPort"
+$remote = "mkdir -p '$RemoteDir' && tar -xf /tmp/yanglao-deploy.tar -C '$RemoteDir' && rm -f /tmp/yanglao-deploy.tar && PUBLIC_ORIGIN='$origin' WEB_PORT='$WebPort' sh '$RemoteDir/scripts/remote-up.sh'"
 & ssh @sshArgs "$User@$Server" $remote
 if ($LASTEXITCODE -ne 0) {
   throw "远程发布失败"
 }
 
-Write-Host "发布完成: http://$Server"
+Write-Host "发布完成: http://${Server}:$WebPort"
