@@ -36,7 +36,7 @@ function Install-PoshSsh {
     return
   }
   if (-not (Get-PackageProvider -Name NuGet -ListAvailable -ErrorAction SilentlyContinue)) {
-    Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force | Out-Null
+    Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope CurrentUser | Out-Null
   }
   $repo = Get-PSRepository -Name PSGallery
   if ($repo.InstallationPolicy -ne "Trusted") {
