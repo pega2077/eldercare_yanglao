@@ -9,6 +9,13 @@ function pageArgs(page: number, pageSize: number) {
   return { skip: (page - 1) * pageSize, take: pageSize }
 }
 
+async function assertDepartmentAssignable(deptId: string | null | undefined) {
+  if (!deptId) return
+  const department = await getDb().hrDepartment.findFirst({ where: { id: BigInt(deptId), orgId: actor().orgId, deleted: false } })
+  if (!department) throw new ApiError(400, '部门不存在')
+  if (department.status !== 'enabled') throw new ApiError(400, '不能选择已停用的部门')
+}
+
 export async function listDepartments() {
   return getDb().hrDepartment.findMany({ where: { orgId: actor().orgId, deleted: false }, orderBy: { code: 'asc' } })
 }
@@ -120,6 +127,7 @@ export async function createEmployee(input: {
   hireDate?: string
   qualification?: string
 }) {
+  await assertDepartmentAssignable(input.deptId)
   try {
     const row = await getDb().hrEmployee.create({
       data: {
@@ -153,6 +161,7 @@ export async function updateEmployee(id: bigint, version: number, input: {
   qualification?: string
   phone?: string
 }) {
+  if (typeof input.deptId === 'string') await assertDepartmentAssignable(input.deptId)
   if (input.status === 'left') {
     const openSchedule = await getDb().careSchedule.count({
       where: { employeeId: id, deleted: false, scheduleDate: { gte: new Date() }, status: 'published' },

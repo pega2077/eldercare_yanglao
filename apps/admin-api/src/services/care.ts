@@ -3,7 +3,7 @@ import { ApiError, requireReason } from '../lib/errors.js'
 import { blocked, changed, removed } from '../lib/revise.js'
 import { withElderName } from '../lib/elder-name.js'
 import { addDays, parseDate } from '../lib/ids.js'
-import { getDb, rethrow, transaction } from '../repositories/db.js'
+import { getDb, isUniqueViolation, rethrow, transaction } from '../repositories/db.js'
 import { assertOrgWritable } from './access.js'
 import { auditLog } from './audit.js'
 
@@ -184,19 +184,30 @@ export async function listSchedules(date?: string) {
 export async function createSchedule(input: { scheduleDate: string; shiftId: string; employeeId: string; floorId?: string }) {
   const employee = await getDb().hrEmployee.findFirst({ where: { id: BigInt(input.employeeId), deleted: false } })
   if (!employee || employee.status === 'left') throw new ApiError(400, '离职员工不可排班')
-  const row = await getDb().careSchedule.create({
-    data: {
-      orgId: org(),
-      scheduleDate: parseDate(input.scheduleDate),
-      shiftId: BigInt(input.shiftId),
-      employeeId: employee.id,
-      floorId: input.floorId ? BigInt(input.floorId) : null,
-      status: 'published',
-      createdBy: actor().userId,
-    },
+  const scheduleDate = parseDate(input.scheduleDate)
+  const shiftId = BigInt(input.shiftId)
+  const duplicated = await getDb().careSchedule.findFirst({
+    where: { orgId: org(), deleted: false, scheduleDate, shiftId, employeeId: employee.id },
   })
-  await auditLog({ module: 'care', action: 'schedule', bizType: 'schedule', bizId: row.id, summary: input.scheduleDate })
-  return row
+  if (duplicated) throw new ApiError(409, '该员工此时段已有排班')
+  try {
+    const row = await getDb().careSchedule.create({
+      data: {
+        orgId: org(),
+        scheduleDate,
+        shiftId,
+        employeeId: employee.id,
+        floorId: input.floorId ? BigInt(input.floorId) : null,
+        status: 'published',
+        createdBy: actor().userId,
+      },
+    })
+    await auditLog({ module: 'care', action: 'schedule', bizType: 'schedule', bizId: row.id, summary: input.scheduleDate })
+    return row
+  } catch (error) {
+    if (isUniqueViolation(error)) throw new ApiError(409, '该员工此时段已有排班')
+    rethrow(error)
+  }
 }
 
 export async function substitute(id: bigint, input: { employeeId: string; reason: string }) {

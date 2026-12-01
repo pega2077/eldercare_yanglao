@@ -1,7 +1,7 @@
 import { actor } from '../lib/context.js'
 import { ApiError, requireReason } from '../lib/errors.js'
 import { changed, removed } from '../lib/revise.js'
-import { getDb, rethrow, transaction } from '../repositories/db.js'
+import { getDb, isUniqueViolation, rethrow, transaction } from '../repositories/db.js'
 import { auditLog } from './audit.js'
 import { clearPermissionCache, invalidateUserPermissions } from './access.js'
 import { hashPassword } from './auth-tokens.js'
@@ -159,6 +159,42 @@ export async function createRole(input: { code: string; name: string; dataScope:
     await auditLog({ module: 'sys', action: 'create', bizType: 'role', bizId: row.id, summary: row.name })
     return row
   } catch (error) {
+    rethrow(error)
+  }
+}
+
+export async function copyRole(id: bigint, input: { code: string; name: string }) {
+  const source = await getDb().sysRole.findFirst({
+    where: { id, deleted: false },
+    include: { rolePermissions: { where: { deleted: false } } },
+  })
+  if (!source || source.orgId !== null) throw new ApiError(400, '只能复制集团模板角色')
+  const duplicated = await getDb().sysRole.findFirst({ where: { orgId: actor().orgId, code: input.code, deleted: false } })
+  if (duplicated) throw new ApiError(409, `角色编码 ${input.code} 已存在`)
+  try {
+    const row = await transaction(async (db) => {
+      const created = await db.sysRole.create({
+        data: {
+          orgId: actor().orgId,
+          code: input.code,
+          name: input.name,
+          dataScope: source.dataScope,
+          remark: source.remark,
+          status: 'enabled',
+          createdBy: actor().userId,
+        },
+      })
+      for (const permission of source.rolePermissions) {
+        await db.sysRolePermission.create({
+          data: { roleId: created.id, permissionId: permission.permissionId, createdBy: actor().userId },
+        })
+      }
+      return created
+    })
+    await auditLog({ module: 'sys', action: 'create', bizType: 'role', bizId: row.id, summary: `复制角色 ${source.name}` })
+    return row
+  } catch (error) {
+    if (isUniqueViolation(error)) throw new ApiError(409, `角色编码 ${input.code} 已存在`)
     rethrow(error)
   }
 }

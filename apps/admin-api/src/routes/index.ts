@@ -107,6 +107,16 @@ guarded.post('/sys/users/:id/reset-password', requirePermission('sys:user:edit')
 }))
 guarded.get('/sys/roles', requirePermission('sys:role:view'), asyncHandler(async (_req, res) => ok(res, await sys.listRoles())))
 guarded.post('/sys/roles', requirePermission('sys:role:create'), asyncHandler(async (req, res) => ok(res, await sys.createRole(req.body))))
+guarded.post('/sys/roles/:id/copy', requirePermission('sys:role:create'), validate(z.object({
+  params: z.object({ id: z.string().regex(/^\d+$/) }),
+  body: z.object({
+    code: z.string().trim().min(1, '请填写编码').max(64),
+    name: z.string().trim().min(1, '请填写名称').max(50),
+  }),
+})), asyncHandler(async (_req, res) => {
+  const input = res.locals.input as { params: { id: string }; body: { code: string; name: string } }
+  ok(res, await sys.copyRole(toId(input.params.id), input.body))
+}))
 guarded.patch('/sys/roles/:id', requirePermission('sys:role:edit'), asyncHandler(async (req, res) => ok(res, await sys.updateRole(toId(req.params.id), Number(req.body.version), req.body))))
 guarded.put('/sys/roles/:id/permissions', requirePermission('sys:role:edit'), asyncHandler(async (req, res) => {
   await sys.setRolePermissions(toId(req.params.id), req.body.permissionIds ?? [])

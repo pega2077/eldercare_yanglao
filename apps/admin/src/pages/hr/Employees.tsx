@@ -3,9 +3,9 @@ import { apiGet, apiSend } from '../../api'
 import { SimpleList } from '../../components/SimpleList'
 
 export function Employees() {
-  const departments = useQuery({ queryKey: ['departments'], queryFn: () => apiGet<{ id: string; name: string }[]>('/api/hr/departments') })
+  const departments = useQuery({ queryKey: ['departments'], queryFn: () => apiGet<{ id: string; name: string; status: string }[]>('/api/hr/departments') })
   const positions = useQuery({ queryKey: ['positions'], queryFn: () => apiGet<{ id: string; name: string }[]>('/api/hr/positions') })
-  const deptOptions = (departments.data ?? []).map((item) => ({ value: item.id, label: item.name }))
+  const deptOptions = (departments.data ?? []).filter((item) => item.status === 'enabled').map((item) => ({ value: item.id, label: item.name }))
   const positionOptions = (positions.data ?? []).map((item) => ({ value: item.id, label: item.name }))
   return (
     <SimpleList

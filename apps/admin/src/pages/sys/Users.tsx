@@ -30,10 +30,15 @@ export function Users() {
           { name: 'username', label: '用户名', required: true, when: 'create' },
           { name: 'password', label: '密码', required: true, kind: 'password', when: 'create' },
           { name: 'displayName', label: '姓名', required: true },
+          { name: 'employeeId', label: '员工', kind: 'employee' },
+          { name: 'defaultOrgId', label: '默认机构', kind: 'select', options: (orgs.data ?? []).map((item) => ({ value: item.id, label: item.name })) },
           { name: 'orgIds', label: '机构', required: true, kind: 'multi', when: 'create', options: (orgs.data ?? []).map((item) => ({ value: item.id, label: item.name })) },
           { name: 'roleIds', label: '角色', kind: 'multi', when: 'create', options: (roles.data ?? []).map((item) => ({ value: item.id, label: item.name })) },
         ]}
-        prepare={(values) => ({ ...values, orgIds: values.orgIds ?? [], roleIds: values.roleIds ?? [] })}
+        prepare={(values, editing) => ({
+          ...values,
+          ...(editing ? {} : { orgIds: values.orgIds ?? [], roleIds: values.roleIds ?? [] }),
+        })}
         statusOptions={[{ value: 'enabled', label: '启用' }, { value: 'disabled', label: '停用' }]}
         actions={[
           {

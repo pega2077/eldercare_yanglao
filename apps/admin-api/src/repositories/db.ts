@@ -22,13 +22,13 @@ export async function transaction<T>(fn: (db: Db) => Promise<T>): Promise<T> {
   return prisma.$transaction((tx) => fn(tx), { timeout: 20000 })
 }
 
+export function isUniqueViolation(error: unknown): boolean {
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return true
+  return error instanceof Error && /duplicate key|unique constraint/i.test(error.message)
+}
+
 export function rethrow(error: unknown): never {
-  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-    throw new ApiError(409, '数据冲突，请检查是否重复')
-  }
-  if (error instanceof Error && /duplicate key|unique constraint/i.test(error.message)) {
-    throw new ApiError(409, '数据冲突，请检查是否重复')
-  }
+  if (isUniqueViolation(error)) throw new ApiError(409, '数据冲突，请检查是否重复')
   throw error
 }
 

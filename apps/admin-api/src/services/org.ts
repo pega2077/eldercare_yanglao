@@ -1,6 +1,6 @@
 import { actor } from '../lib/context.js'
 import { ApiError } from '../lib/errors.js'
-import { bump, getDb, rethrow } from '../repositories/db.js'
+import { bump, getDb, isUniqueViolation, rethrow } from '../repositories/db.js'
 import { auditLog } from './audit.js'
 
 export async function listOrgs() {
@@ -19,6 +19,8 @@ export async function createOrg(input: {
   sortNo?: number
 }) {
   if (input.orgType === 'group') throw new ApiError(400, '集团节点只能有一个')
+  const duplicated = await getDb().orgInstitution.findFirst({ where: { code: input.code, deleted: false } })
+  if (duplicated) throw new ApiError(409, `机构编码 ${input.code} 已存在，请更换编码`)
   try {
     const row = await getDb().orgInstitution.create({
       data: {
@@ -38,6 +40,7 @@ export async function createOrg(input: {
     await auditLog({ module: 'org', action: 'create', bizType: 'org', bizId: row.id, summary: row.name })
     return row
   } catch (error) {
+    if (isUniqueViolation(error)) throw new ApiError(409, `机构编码 ${input.code} 已存在，请更换编码`)
     rethrow(error)
   }
 }

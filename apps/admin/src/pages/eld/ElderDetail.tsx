@@ -142,49 +142,7 @@ export function ElderDetail() {
   }
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h2>老人档案</h2>
-        <Perm code="eld:profile:edit">
-          <Button type="primary" onClick={openProfile}>编辑档案</Button>
-        </Perm>
-      </div>
-      <Descriptions bordered column={2}>
-        <Descriptions.Item label="档案号">{textOf(elder?.archiveNo)}</Descriptions.Item>
-        <Descriptions.Item label="姓名">{textOf(elder?.name)}</Descriptions.Item>
-        <Descriptions.Item label="性别">{showCell(elder?.gender, { dict: 'gender' })}</Descriptions.Item>
-        <Descriptions.Item label="出生日期">{showCell(elder?.birthDate, { kind: 'date' })}</Descriptions.Item>
-        <Descriptions.Item label="证件号">{textOf(elder?.idCard)}</Descriptions.Item>
-        <Descriptions.Item label="电话">{textOf(elder?.phone)}</Descriptions.Item>
-        <Descriptions.Item label="民族">{textOf(elder?.nation)}</Descriptions.Item>
-        <Descriptions.Item label="婚姻状况">{choice(MARITAL, elder?.maritalStatus)}</Descriptions.Item>
-        <Descriptions.Item label="血型">{choice(BLOOD, elder?.bloodType)}</Descriptions.Item>
-        <Descriptions.Item label="护理等级">{textOf(elder?.careLevel?.name)}</Descriptions.Item>
-        <Descriptions.Item label="地址" span={2}>{textOf(elder?.address)}</Descriptions.Item>
-        <Descriptions.Item label="过敏史" span={2}>{textOf(elder?.allergy)}</Descriptions.Item>
-        <Descriptions.Item label="照片" span={2}>
-          {elder?.photoUrl ? (
-            <Space>
-              <Image src={elder.photoUrl} width={96} />
-              {currentPhoto ? (
-                <Perm code="eld:profile:edit">
-                  <Popconfirm title="确定删除照片？" onConfirm={async () => {
-                    try {
-                      await removeAttachment(currentPhoto)
-                    } catch (error) {
-                      message.error(error instanceof Error ? error.message : '删除失败')
-                    }
-                  }}>
-                    <Button size="small" danger>删除照片</Button>
-                  </Popconfirm>
-                </Perm>
-              ) : null}
-            </Space>
-          ) : '-'}
-        </Descriptions.Item>
-        <Descriptions.Item label="状态">{showCell(elder?.status, { dict: 'elder_status' })}</Descriptions.Item>
-        <Descriptions.Item label="待补原因">{textOf(elder?.missingContactReason)}</Descriptions.Item>
-        <Descriptions.Item label="备注" span={2}>{textOf(elder?.remark)}</Descriptions.Item>
-      </Descriptions>
+      <h2>{textOf(elder?.name)}</h2>
       <Modal
         title="编辑档案"
         open={editing}
@@ -261,6 +219,56 @@ export function ElderDetail() {
       <Tabs
         style={{ marginTop: 16 }}
         items={[
+          {
+            key: 'profile',
+            label: '档案',
+            children: (
+              <>
+                <Perm code="eld:profile:edit">
+                  <div style={{ marginBottom: 12 }}>
+                    <Button type="primary" onClick={openProfile}>编辑档案</Button>
+                  </div>
+                </Perm>
+                <Descriptions bordered column={2}>
+                  <Descriptions.Item label="档案号">{textOf(elder?.archiveNo)}</Descriptions.Item>
+                  <Descriptions.Item label="姓名">{textOf(elder?.name)}</Descriptions.Item>
+                  <Descriptions.Item label="性别">{showCell(elder?.gender, { dict: 'gender' })}</Descriptions.Item>
+                  <Descriptions.Item label="出生日期">{showCell(elder?.birthDate, { kind: 'date' })}</Descriptions.Item>
+                  <Descriptions.Item label="证件号">{textOf(elder?.idCard)}</Descriptions.Item>
+                  <Descriptions.Item label="电话">{textOf(elder?.phone)}</Descriptions.Item>
+                  <Descriptions.Item label="民族">{textOf(elder?.nation)}</Descriptions.Item>
+                  <Descriptions.Item label="婚姻状况">{choice(MARITAL, elder?.maritalStatus)}</Descriptions.Item>
+                  <Descriptions.Item label="血型">{choice(BLOOD, elder?.bloodType)}</Descriptions.Item>
+                  <Descriptions.Item label="护理等级">{textOf(elder?.careLevel?.name)}</Descriptions.Item>
+                  <Descriptions.Item label="地址" span={2}>{textOf(elder?.address)}</Descriptions.Item>
+                  <Descriptions.Item label="过敏史" span={2}>{textOf(elder?.allergy)}</Descriptions.Item>
+                  <Descriptions.Item label="照片" span={2}>
+                    {elder?.photoUrl ? (
+                      <Space>
+                        <Image src={elder.photoUrl} width={96} />
+                        {currentPhoto ? (
+                          <Perm code="eld:profile:edit">
+                            <Popconfirm title="确定删除照片？" onConfirm={async () => {
+                              try {
+                                await removeAttachment(currentPhoto)
+                              } catch (error) {
+                                message.error(error instanceof Error ? error.message : '删除失败')
+                              }
+                            }}>
+                              <Button size="small" danger>删除照片</Button>
+                            </Popconfirm>
+                          </Perm>
+                        ) : null}
+                      </Space>
+                    ) : '-'}
+                  </Descriptions.Item>
+                  <Descriptions.Item label="状态">{showCell(elder?.status, { dict: 'elder_status' })}</Descriptions.Item>
+                  <Descriptions.Item label="待补原因">{textOf(elder?.missingContactReason)}</Descriptions.Item>
+                  <Descriptions.Item label="备注" span={2}>{textOf(elder?.remark)}</Descriptions.Item>
+                </Descriptions>
+              </>
+            ),
+          },
           {
             key: 'contacts',
             label: '联系人',
