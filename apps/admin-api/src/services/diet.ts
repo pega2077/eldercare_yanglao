@@ -170,22 +170,33 @@ export async function saveDietPlan(input: { elderId: string; admissionId?: strin
 }
 
 export async function listDeliveries(date?: string) {
+  const day = parseDate(date && date.length > 0 ? date : new Date().toISOString())
   const rows = await getDb().dietDelivery.findMany({
-    where: { orgId: org(), deleted: false, ...(date ? { deliveryDate: parseDate(date) } : {}) },
-    orderBy: [{ floorId: 'asc' }, { bedId: 'asc' }],
+    where: { orgId: org(), deleted: false, deliveryDate: day },
+    orderBy: [{ mealType: 'asc' }, { floorId: 'asc' }, { bedId: 'asc' }],
+    include: { mealOrder: { include: { dish: true, bed: { include: { room: { include: { floor: true } } } } } }, floor: true },
   })
-  return withElderName(rows)
+  const named = await withElderName(rows)
+  return named.map((row) => ({
+    ...row,
+    dishName: row.mealOrder.dish.name,
+    floorName: row.floor?.name ?? row.mealOrder.bed?.room.floor.name ?? null,
+    bedLabel: row.mealOrder.bed ? `${row.mealOrder.bed.room.roomNo}-${row.mealOrder.bed.bedNo}` : null,
+    needReview: row.mealOrder.needReview && row.mealOrder.status === 'review',
+  }))
 }
 
 export async function signDelivery(id: bigint, status: string, remark?: string) {
   if (!['delivered', 'refused', 'undelivered'].includes(status)) throw new ApiError(400, '送餐状态不正确')
   const order = await getDb().dietDelivery.findFirst({ where: { id, orgId: org(), deleted: false }, include: { mealOrder: true } })
   if (!order) throw new ApiError(404, '送餐单不存在')
+  if (order.status !== 'pending') throw new ApiError(409, '送餐单已登记')
   if (order.mealOrder.needReview && order.mealOrder.status === 'review') throw new ApiError(400, '忌口待复核，不能送餐')
-  await getDb().dietDelivery.update({
-    where: { id },
+  const result = await getDb().dietDelivery.updateMany({
+    where: { id, status: 'pending', deleted: false },
     data: { status, remark, deliveredAt: status === 'delivered' ? new Date() : null, delivererId: actor().employeeId, updatedBy: actor().userId },
   })
+  if (result.count === 0) throw new ApiError(409, '送餐单已登记')
 }
 
 export async function intake(elderId: string, date?: string) {

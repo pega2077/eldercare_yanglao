@@ -56,6 +56,7 @@ export const PERMISSIONS: PermissionDef[] = [
   ...crud('bed', 'setting', '床位设置', 400),
   menu('bed', 'bed:board:view', '房态图', 410),
   button('bed', 'bed:status:change', '变更床位状态', 411, 'bed:board:view'),
+  button('bed', 'bed:clean:complete', '清洁完成', 412, 'bed:board:view'),
   ...crud('eld', 'profile', '老人档案', 500),
   button('eld', 'eld:medical:view', '查看病历药方', 510, 'eld:profile:view'),
   button('eld', 'eld:medical:edit', '编辑病历药方', 511, 'eld:profile:view'),
@@ -152,6 +153,25 @@ export const APP_ROUTES: AppRoute[] = [
   { path: '/ae/events', code: 'ae:event:view', title: '不良事件', module: 'ae', phase: 2 },
   { path: '/ae/analysis', code: 'ae:analysis:view', title: '事故分析', module: 'ae', phase: 2 },
   { path: '/rpt/reports', code: 'rpt:view', title: '统计报表', module: 'rpt', phase: 2 },
+]
+
+export interface StaffEntry {
+  path: string
+  title: string
+  codes: string[]
+}
+
+export const STAFF_ENTRIES: StaffEntry[] = [
+  { path: '/schedules', title: '我的排班', codes: ['care:schedule:view'] },
+  { path: '/tasks', title: '护理登记', codes: ['care:task:execute'] },
+  { path: '/elders', title: '老人', codes: ['eld:profile:view', 'care:task:execute', 'med:order:view', 'diet:plan:view', 'diet:delivery:sign', 'ae:event:view'] },
+  { path: '/handovers', title: '交接班', codes: ['care:handover:view'] },
+  { path: '/leaves', title: '请假返院', codes: ['care:leave:view'] },
+  { path: '/med', title: '用药与自带药', codes: ['med:order:view', 'med:own:view'] },
+  { path: '/deliveries', title: '送餐', codes: ['diet:delivery:sign'] },
+  { path: '/beds', title: '房态与清洁', codes: ['bed:board:view'] },
+  { path: '/reception', title: '接待与入住', codes: ['rcp:visit:view', 'rcp:appt:view', 'rcp:consult:view', 'chk:reservation:view', 'chk:assess:view'] },
+  { path: '/events', title: '不良事件', codes: ['ae:event:view'] },
 ]
 
 export const MENU_GROUPS: { module: string; title: string }[] = [

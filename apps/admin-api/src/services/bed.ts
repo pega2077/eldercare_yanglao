@@ -334,6 +334,27 @@ export async function changeBedStatus(id: bigint, input: { version: number; stat
   return getDb().bedBed.findFirst({ where: { id } })
 }
 
+export async function cleanBed(id: bigint, version: number) {
+  const bed = await getDb().bedBed.findFirst({ where: { id, orgId: org(), deleted: false } })
+  if (!bed) throw new ApiError(404, '床位不存在')
+  if (bed.status !== 'to_clean') throw new ApiError(409, '床位已不是待清洁')
+  await transaction(async (db) => {
+    const result = await db.bedBed.updateMany({
+      where: { id, version, status: 'to_clean', deleted: false },
+      data: { status: 'vacant', elderId: null, updatedBy: actor().userId, version: { increment: 1 } },
+    })
+    if (result.count === 0) throw new ApiError(409, '数据已被他人修改，请刷新后重试')
+    await db.bedStatusLog.create({
+      data: { orgId: org(), bedId: id, fromStatus: 'to_clean', toStatus: 'vacant', reason: '清洁完成', operatorId: actor().userId },
+    })
+  })
+  await auditLog({ module: 'bed', action: 'clean', bizType: 'bed', bizId: id, summary: '清洁完成' })
+  return getDb().bedBed.findFirst({ where: { id } })
+}
+
 export async function bedBoard() {
-  return getDb().vBedBoard.findMany({ where: { orgId: org() }, orderBy: [{ floorId: 'asc' }, { roomNo: 'asc' }, { bedNo: 'asc' }] })
+  const rows = await getDb().vBedBoard.findMany({ where: { orgId: org() }, orderBy: [{ floorId: 'asc' }, { roomNo: 'asc' }, { bedNo: 'asc' }] })
+  const beds = rows.length === 0 ? [] : await getDb().bedBed.findMany({ where: { id: { in: rows.map((row) => row.bedId) } }, select: { id: true, version: true } })
+  const versions = new Map(beds.map((bed) => [bed.id.toString(), bed.version]))
+  return rows.map((row) => ({ ...row, version: versions.get(row.bedId.toString()) ?? 0 }))
 }

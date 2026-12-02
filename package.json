@@ -13,8 +13,9 @@
     "typescript-eslint": "^8.33.1"
   },
   "scripts": {
-    "dev": "pnpm -r --parallel --filter @yanglao/admin --filter @yanglao/admin-api dev",
+    "dev": "pnpm -r --parallel --filter @yanglao/admin --filter @yanglao/staff --filter @yanglao/admin-api dev",
     "dev:admin": "pnpm --filter @yanglao/admin dev",
+    "dev:staff": "pnpm --filter @yanglao/staff dev",
     "dev:admin-api": "pnpm --filter @yanglao/admin-api dev",
     "db:generate": "pnpm --filter @yanglao/prisma generate",
     "db:migrate": "pnpm --filter @yanglao/prisma migrate",

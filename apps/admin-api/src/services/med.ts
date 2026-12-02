@@ -4,7 +4,7 @@ import { ApiError, requireReason } from '../lib/errors.js'
 import { blocked, changed, removed } from '../lib/revise.js'
 import { withElderName } from '../lib/elder-name.js'
 import { addDays, parseDate } from '../lib/ids.js'
-import { getDb, rethrow, transaction, type Db } from '../repositories/db.js'
+import { getDb, isUniqueViolation, rethrow, transaction, type Db } from '../repositories/db.js'
 import { assertOrgWritable } from './access.js'
 import { auditLog } from './audit.js'
 import { allocateNo } from './tenant.js'
@@ -212,7 +212,7 @@ export async function listOrders() {
   return withElderName(rows)
 }
 
-export async function createOrder(input: { elderId: string; admissionId?: string; prescriptionId?: string; startDate: string; items: { drugSource: string; drugId?: string; ownDrugId?: string; drugName: string; dosage?: string; frequency?: string; route?: string }[] }) {
+export async function createOrder(input: { elderId: string; admissionId?: string; prescriptionId?: string; startDate: string; items: { drugSource: string; drugId?: string; ownDrugId?: string; drugName: string; dosage?: string; frequency?: string; route?: string; timePoints?: string }[] }) {
   await assertOrgWritable()
   const row = await transaction(async (db) => {
     const orderNo = await allocateNo(db, BIZ_PREFIX.medOrder, async (head) => {
@@ -242,6 +242,7 @@ export async function createOrder(input: { elderId: string; admissionId?: string
           dosage: item.dosage,
           frequency: item.frequency,
           route: item.route,
+          timePoints: item.timePoints ? normalizeTimePoints(item.timePoints) : null,
           status: 'active',
         },
       })
@@ -257,47 +258,141 @@ export async function stopOrder(id: bigint) {
   await auditLog({ module: 'med', action: 'stop', bizType: 'order', bizId: id, summary: '停止用药单' })
 }
 
-export async function dispense(input: { orderItemId: string; qty: string; result: string; remark?: string; batchNo?: string }) {
-  await assertOrgWritable()
-  if (input.result === 'refused' || input.result === 'missed') requireReason(input.remark, '拒用和遗漏必须填写原因')
-  const item = await getDb().medOrderItem.findFirst({ where: { id: BigInt(input.orderItemId) }, include: { order: true } })
-  if (!item || item.order.orgId !== org()) throw new ApiError(404, '用药明细不存在')
-  if (item.order.status === 'stopped') throw new ApiError(400, '用药单已停止，不能发药')
-  const row = await transaction(async (db) => {
-    if (input.result === 'given') {
-      if (item.ownDrugId) {
-        const own = await db.medOwnDrug.findFirst({ where: { id: item.ownDrugId } })
-        if (!own || Number(own.qtyRemain) < Number(input.qty)) throw new ApiError(400, '自带药余量不足')
-        await db.medOwnDrug.update({ where: { id: own.id }, data: { qtyRemain: (Number(own.qtyRemain) - Number(input.qty)).toFixed(3) } })
-        await db.medOwnDrugTxn.create({ data: { ownDrugId: own.id, txnType: 'dispense', qty: input.qty, operatorId: actor().userId } })
-      } else if (item.drugId) {
-        const stocks = await db.medStock.findMany({ where: { orgId: org(), drugId: item.drugId, deleted: false, qty: { gt: 0 } }, orderBy: { expireDate: 'asc' } })
-        const today = parseDate(new Date().toISOString())
-        let left = Number(input.qty)
-        for (const stock of stocks) {
-          if (stock.expireDate < today) continue
-          if (left <= 0) break
-          const take = Math.min(left, Number(stock.qty))
-          await db.medStock.update({ where: { id: stock.id }, data: { qty: (Number(stock.qty) - take).toFixed(3) } })
-          left -= take
-        }
-        if (left > 0) throw new ApiError(400, '可用批次数量不足或已过期')
+function normalizeTimePoints(value: string): string {
+  const points = value.split(',').map((part) => part.trim()).filter((part) => part.length > 0)
+  if (points.length === 0 || points.some((part) => !/^\d{2}:\d{2}$/.test(part))) throw new ApiError(400, '给药时点格式为 HH:mm，多个用逗号分隔')
+  return points.join(',')
+}
+
+export function planSlotOf(value: string): { slot: string; at: Date } {
+  const matched = value.match(/(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/)
+  if (!matched) throw new ApiError(400, '计划时点不正确')
+  return { slot: `${matched[1]} ${matched[2]}`, at: new Date(`${matched[1]}T${matched[2]}:00.000Z`) }
+}
+
+export async function setTimePoints(id: bigint, timePoints: string) {
+  const normalized = normalizeTimePoints(timePoints)
+  const item = await getDb().medOrderItem.findFirst({ where: { id }, include: { order: true } })
+  if (!item || item.order.orgId !== org() || item.order.deleted) throw new ApiError(404, '用药明细不存在')
+  await getDb().medOrderItem.update({ where: { id }, data: { timePoints: normalized } })
+  return getDb().medOrderItem.findFirst({ where: { id } })
+}
+
+export async function listTodos(query: { date?: string; elderId?: string }) {
+  const date = query.date && query.date.length > 0 ? query.date.slice(0, 10) : new Date().toISOString().slice(0, 10)
+  const day = parseDate(date)
+  const orders = await getDb().medOrder.findMany({
+    where: {
+      orgId: org(),
+      deleted: false,
+      status: 'active',
+      startDate: { lte: day },
+      OR: [{ endDate: null }, { endDate: { gte: day } }],
+      ...(query.elderId ? { elderId: BigInt(query.elderId) } : {}),
+    },
+    include: {
+      elder: true,
+      items: { include: { drug: true, ownDrug: true, dispenses: { where: { deleted: false } } } },
+    },
+    orderBy: { id: 'asc' },
+  })
+  const todos: Record<string, unknown>[] = []
+  const unscheduled: Record<string, unknown>[] = []
+  for (const order of orders) {
+    for (const item of order.items) {
+      if (item.status !== 'active') continue
+      const points = (item.timePoints ?? '').split(',').map((part) => part.trim()).filter((part) => /^\d{2}:\d{2}$/.test(part))
+      const base = {
+        orderItemId: item.id,
+        orderId: order.id,
+        elderId: order.elderId,
+        elderName: order.elder.name,
+        drugName: item.drugName,
+        drugSource: item.drugSource,
+        spec: item.spec ?? item.drug?.spec ?? item.ownDrug?.spec ?? null,
+        dosage: item.dosage,
+        frequency: item.frequency,
+        route: item.route,
+        unit: item.drug?.unit ?? null,
+        remain: item.ownDrug ? item.ownDrug.qtyRemain : null,
+      }
+      if (points.length === 0) {
+        unscheduled.push(base)
+        continue
+      }
+      for (const point of points) {
+        const slot = `${date} ${point}`
+        const recorded = item.dispenses.find((row) => row.planSlot === slot)
+        todos.push({ ...base, planSlot: slot, planTime: `${date}T${point}:00.000Z`, result: recorded?.result ?? null, dispenseId: recorded?.id ?? null })
       }
     }
-    return db.medDispense.create({
-      data: {
-        orgId: org(),
-        orderItemId: item.id,
-        planTime: new Date(),
-        actualTime: new Date(),
-        qty: input.result === 'given' ? input.qty : '0',
-        dispenserId: actor().employeeId,
-        result: input.result,
-        remark: input.remark,
-        createdBy: actor().userId,
-      },
+  }
+  return { date, todos, unscheduled }
+}
+
+export async function dispense(input: { orderItemId: string; qty: string; result: string; remark?: string; batchNo?: string; planTime?: string }) {
+  await assertOrgWritable()
+  if (!['given', 'refused', 'missed'].includes(input.result)) throw new ApiError(400, '发药结果不正确')
+  if (input.result === 'refused' || input.result === 'missed') requireReason(input.remark, '拒用和遗漏必须填写原因')
+  const item = await getDb().medOrderItem.findFirst({ where: { id: BigInt(input.orderItemId) }, include: { order: true, ownDrug: true } })
+  if (!item || item.order.orgId !== org() || item.order.deleted) throw new ApiError(404, '用药明细不存在')
+  if (item.order.status !== 'active') throw new ApiError(400, '用药单已停止，不能发药')
+  if (item.status !== 'active') throw new ApiError(400, '用药明细已停止')
+  if (item.drugSource === 'own' && !item.ownDrugId) throw new ApiError(400, '药品来源与记录不一致')
+  if (item.drugSource === 'stock' && !item.drugId) throw new ApiError(400, '药品来源与记录不一致')
+  if (item.drugSource !== 'own' && item.drugSource !== 'stock') throw new ApiError(400, '药品来源与记录不一致')
+  const planned = input.planTime ? planSlotOf(input.planTime) : null
+  const qty = Number(input.qty)
+  if (input.result === 'given' && !(qty > 0)) throw new ApiError(400, '发药数量必须大于 0')
+  let row
+  try {
+    row = await transaction(async (db) => {
+      if (planned) {
+        const exists = await db.medDispense.findFirst({ where: { orderItemId: item.id, planSlot: planned.slot, deleted: false } })
+        if (exists) throw new ApiError(409, '该时点已登记发药')
+      }
+      if (input.result === 'given') {
+        if (item.drugSource === 'own' && item.ownDrugId) {
+          const own = await db.medOwnDrug.findFirst({ where: { id: item.ownDrugId, deleted: false } })
+          if (!own || own.orgId !== org()) throw new ApiError(400, '自带药不存在')
+          const today = parseDate(new Date().toISOString())
+          if (own.expireDate && own.expireDate < today) throw new ApiError(400, '自带药已过期')
+          if (Number(own.qtyRemain) < qty) throw new ApiError(400, '自带药余量不足')
+          await db.medOwnDrug.update({ where: { id: own.id }, data: { qtyRemain: (Number(own.qtyRemain) - qty).toFixed(3), updatedBy: actor().userId } })
+          await db.medOwnDrugTxn.create({ data: { ownDrugId: own.id, txnType: 'dispense', qty: qty.toFixed(3), operatorId: actor().userId } })
+        } else if (item.drugId) {
+          const stocks = await db.medStock.findMany({ where: { orgId: org(), drugId: item.drugId, deleted: false, qty: { gt: 0 } }, orderBy: { expireDate: 'asc' } })
+          const today = parseDate(new Date().toISOString())
+          let left = qty
+          for (const stock of stocks) {
+            if (stock.expireDate < today) continue
+            if (left <= 0) break
+            const take = Math.min(left, Number(stock.qty))
+            await db.medStock.update({ where: { id: stock.id }, data: { qty: (Number(stock.qty) - take).toFixed(3) } })
+            left -= take
+          }
+          if (left > 0) throw new ApiError(400, '可用批次数量不足或已过期')
+        }
+      }
+      return db.medDispense.create({
+        data: {
+          orgId: org(),
+          orderItemId: item.id,
+          planTime: planned?.at ?? new Date(),
+          planSlot: planned?.slot,
+          actualTime: new Date(),
+          qty: input.result === 'given' ? qty.toFixed(3) : '0',
+          dispenserId: actor().employeeId,
+          result: input.result,
+          remark: input.remark,
+          createdBy: actor().userId,
+        },
+      })
     })
-  })
+  } catch (error) {
+    if (isUniqueViolation(error)) throw new ApiError(409, '该时点已登记发药')
+    throw error
+  }
   await auditLog({ module: 'med', action: 'dispense', bizType: 'dispense', bizId: row.id, summary: input.result })
   return row
 }

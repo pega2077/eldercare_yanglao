@@ -172,11 +172,35 @@ export async function createAssessment(input: { reservationId?: string; elderId:
   return row
 }
 
+function optionScore(options: unknown, picked: string): number {
+  if (!Array.isArray(options)) return 0
+  for (const option of options) {
+    if (!option || typeof option !== 'object') continue
+    const row = option as { value?: unknown; label?: unknown; score?: unknown }
+    const key = String(row.value ?? row.label ?? '')
+    if (key !== picked) continue
+    const score = typeof row.score === 'number' ? row.score : Number(row.score ?? 0)
+    return Number.isFinite(score) ? score : 0
+  }
+  return 0
+}
+
 export async function confirmAssessment(id: bigint) {
-  const row = await getDb().chkAssessment.findFirst({ where: { id, orgId: org(), deleted: false } })
+  const row = await getDb().chkAssessment.findFirst({
+    where: { id, orgId: org(), deleted: false },
+    include: { scale: { include: { items: { where: { deleted: false }, orderBy: { sortNo: 'asc' } } } } },
+  })
   if (!row) throw new ApiError(404, '评估不存在')
   if (row.status === 'confirmed') throw new ApiError(400, '评估已确认，如需修改请新开一次评估')
-  await getDb().chkAssessment.update({ where: { id }, data: { status: 'confirmed', updatedBy: actor().userId } })
+  const answers = row.answers && typeof row.answers === 'object' && !Array.isArray(row.answers) ? row.answers as Record<string, unknown> : null
+  let totalScore = row.totalScore?.toString() ?? null
+  if (answers) {
+    const missing = row.scale.items.filter((item) => answers[item.itemNo] == null || answers[item.itemNo] === '')
+    if (missing.length > 0) throw new ApiError(400, '评估还有未答题目')
+    const score = row.scale.items.reduce((sum, item) => sum + optionScore(item.options, String(answers[item.itemNo])), 0)
+    totalScore = score.toFixed(2)
+  }
+  await getDb().chkAssessment.update({ where: { id }, data: { status: 'confirmed', totalScore, updatedBy: actor().userId } })
   await auditLog({ module: 'chk', action: 'confirm', bizType: 'assessment', bizId: id, summary: '确认评估' })
 }
 

@@ -34,6 +34,7 @@ function Shell() {
       <Layout>
         <Header style={{ background: '#fff', display: 'flex', gap: 12, alignItems: 'center', justifyContent: 'flex-end' }}>
           <span>{auth.displayName}</span>
+          <a href={import.meta.env.VITE_STAFF_URL || '/staff/'}>移动工作台</a>
           <Select
             style={{ width: 220 }}
             value={auth.orgId || undefined}

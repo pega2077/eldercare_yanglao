@@ -430,4 +430,295 @@ describe('acceptance', () => {
     const dish = (listed.body.data as { id: string; nutrients: { nutrientName: string }[] }[]).find((row) => row.id === id)
     expect(dish?.nutrients.map((item) => item.nutrientName)).toEqual(['蛋白质'])
   })
+
+  it('暂停或已登记的护理任务不能再次登记', async () => {
+    const stamp = Date.now().toString(36)
+    const orgId = BigInt(demoId)
+    const bed = await layout(orgId, `K${stamp}`)
+    const elder = await prisma.eldElder.create({ data: { orgId, groupId, archiveNo: `SK${stamp}`, name: '跳过', missingContactReason: '测试' } })
+    const admission = await prisma.chkAdmission.create({
+      data: { orgId, admissionNo: `SK${stamp}`, elderId: elder.id, bedId: bed.id, admitDate: new Date('2026-11-01'), status: 'in_residence' },
+    })
+    const paused = await prisma.careTask.create({
+      data: { orgId, admissionId: admission.id, elderId: elder.id, scheduleDate: new Date('2026-12-02'), status: 'paused' },
+    })
+    const skipped = await request(app).post(`/api/care/tasks/${paused.id}/skip`).set(auth(token, demoId)).send({ reason: '暂停' })
+    expect(skipped.status).toBe(409)
+    const pending = await prisma.careTask.create({
+      data: { orgId, admissionId: admission.id, elderId: elder.id, scheduleDate: new Date('2026-12-03'), status: 'pending' },
+    })
+    const done = await request(app).post(`/api/care/tasks/${pending.id}/skip`).set(auth(token, demoId)).send({ reason: '老人拒绝' })
+    expect(done.status).toBe(200)
+    const again = await request(app).post(`/api/care/tasks/${pending.id}/complete`).set(auth(token, demoId)).send({})
+    expect(again.status).toBe(409)
+  })
+
+  it('替班后未完成任务转给新执行人', async () => {
+    const stamp = Date.now().toString(36)
+    const orgId = BigInt(demoId)
+    const bed = await layout(orgId, `SB${stamp}`)
+    const elder = await prisma.eldElder.create({ data: { orgId, groupId, archiveNo: `SB${stamp}`, name: '替班', missingContactReason: '测试' } })
+    const admission = await prisma.chkAdmission.create({
+      data: { orgId, admissionNo: `SB${stamp}`, elderId: elder.id, bedId: bed.id, admitDate: new Date('2026-11-01'), status: 'in_residence' },
+    })
+    const from = await prisma.hrEmployee.create({ data: { orgId, empNo: `A${stamp}`, name: '交班人' } })
+    const to = await prisma.hrEmployee.create({ data: { orgId, empNo: `B${stamp}`, name: '接班人' } })
+    const shift = await prisma.careShift.create({
+      data: { orgId, name: `班${stamp}`, startTime: new Date('1970-01-01T08:00:00Z'), endTime: new Date('1970-01-01T16:00:00Z') },
+    })
+    const scheduleDate = new Date('2026-12-02')
+    const schedule = await prisma.careSchedule.create({
+      data: { orgId, scheduleDate, shiftId: shift.id, employeeId: from.id, status: 'published' },
+    })
+    const task = await prisma.careTask.create({
+      data: { orgId, admissionId: admission.id, elderId: elder.id, scheduleDate, shiftId: shift.id, assigneeId: from.id, status: 'pending' },
+    })
+    const substituted = await request(app).post(`/api/care/schedules/${schedule.id}/substitute`).set(auth(token, demoId)).send({ employeeId: to.id.toString(), reason: '替班' })
+    expect(substituted.status).toBe(200)
+    const moved = await prisma.careTask.findFirstOrThrow({ where: { id: task.id } })
+    expect(moved.assigneeId).toBe(to.id)
+    expect(moved.status).toBe('pending')
+  })
+
+  it('跨午夜班次仍按班次开始日期查看任务', async () => {
+    const stamp = Date.now().toString(36)
+    const orgId = BigInt(demoId)
+    const now = new Date()
+    const minutes = now.getUTCHours() * 60 + now.getUTCMinutes()
+    const today = new Date(`${now.toISOString().slice(0, 10)}T00:00:00.000Z`)
+    const scheduleDate = new Date(today)
+    let start: Date
+    let end: Date
+    if (minutes <= 23 * 60 + 20) {
+      scheduleDate.setUTCDate(scheduleDate.getUTCDate() - 1)
+      start = new Date('1970-01-01T22:00:00Z')
+      const endMinutes = Math.min(minutes + 20, 23 * 60 + 59)
+      end = new Date(`1970-01-01T${String(Math.floor(endMinutes / 60)).padStart(2, '0')}:${String(endMinutes % 60).padStart(2, '0')}:00Z`)
+    } else {
+      const startMinutes = minutes - 30
+      start = new Date(`1970-01-01T${String(Math.floor(startMinutes / 60)).padStart(2, '0')}:${String(startMinutes % 60).padStart(2, '0')}:00Z`)
+      end = new Date('1970-01-01T00:30:00Z')
+    }
+    const employee = await prisma.hrEmployee.create({ data: { orgId, empNo: `N${stamp}`, name: '夜班' } })
+    const password = 'Secret@123456'
+    const user = await prisma.sysUser.create({
+      data: {
+        username: `night${stamp}`,
+        passwordHash: await bcrypt.hash(password, 10),
+        displayName: '夜班',
+        status: 'enabled',
+        defaultOrgId: orgId,
+        employeeId: employee.id,
+      },
+    })
+    await prisma.sysUserOrgScope.create({ data: { userId: user.id, orgId } })
+    const role = await prisma.sysRole.findFirstOrThrow({ where: { code: 'super_admin', deleted: false } })
+    await prisma.sysUserRole.create({ data: { userId: user.id, roleId: role.id, orgId } })
+    const shift = await prisma.careShift.create({
+      data: { orgId, name: `夜${stamp}`, startTime: start, endTime: end, crossMidnight: true },
+    })
+    await prisma.careSchedule.create({
+      data: { orgId, scheduleDate, shiftId: shift.id, employeeId: employee.id, status: 'published' },
+    })
+    const bed = await layout(orgId, `N${stamp}`)
+    const elder = await prisma.eldElder.create({ data: { orgId, groupId, archiveNo: `N${stamp}`, name: '夜班老人', missingContactReason: '测试' } })
+    const admission = await prisma.chkAdmission.create({
+      data: { orgId, admissionNo: `N${stamp}`, elderId: elder.id, bedId: bed.id, admitDate: new Date('2026-11-01'), status: 'in_residence' },
+    })
+    await prisma.careTask.create({
+      data: { orgId, admissionId: admission.id, elderId: elder.id, scheduleDate, shiftId: shift.id, assigneeId: employee.id, status: 'pending' },
+    })
+    const signed = await login(user.username, password)
+    const access = (signed.body.data as LoginData).accessToken
+    const date = scheduleDate.toISOString().slice(0, 10)
+    const tasks = await request(app).get('/api/care/tasks').query({ date, scope: 'mine' }).set(auth(access, demoId))
+    expect(tasks.status).toBe(200)
+    expect(tasks.body.data).toEqual(expect.arrayContaining([expect.objectContaining({ elderName: '夜班老人' })]))
+    const board = await request(app).get('/api/staff/workbench').set(auth(access, demoId))
+    expect(board.status).toBe(200)
+    expect(board.body.data.shift.scheduleDate).toBe(date)
+  })
+
+  it('重复请假被拒绝，返院恢复后续任务', async () => {
+    const stamp = Date.now().toString(36)
+    const orgId = BigInt(demoId)
+    const bed = await layout(orgId, `LV${stamp}`)
+    const elder = await prisma.eldElder.create({ data: { orgId, groupId, archiveNo: `LV${stamp}`, name: '请假', missingContactReason: '测试' } })
+    const admission = await prisma.chkAdmission.create({
+      data: { orgId, admissionNo: `LV${stamp}`, elderId: elder.id, bedId: bed.id, admitDate: new Date('2026-11-01'), status: 'in_residence' },
+    })
+    const scheduleDate = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`)
+    const task = await prisma.careTask.create({
+      data: { orgId, admissionId: admission.id, elderId: elder.id, scheduleDate, status: 'pending' },
+    })
+    const first = await request(app).post('/api/care/leaves').set(auth(token, demoId)).send({
+      admissionId: admission.id.toString(),
+      startAt: new Date().toISOString(),
+      reason: '外出',
+    })
+    expect(first.status).toBe(200)
+    const paused = await prisma.careTask.findFirstOrThrow({ where: { id: task.id } })
+    expect(paused.status).toBe('paused')
+    const second = await request(app).post('/api/care/leaves').set(auth(token, demoId)).send({
+      admissionId: admission.id.toString(),
+      startAt: new Date().toISOString(),
+    })
+    expect(second.status).toBe(400)
+    const returned = await request(app).post(`/api/care/leaves/${first.body.data.id}/return`).set(auth(token, demoId)).send({ actualReturnAt: new Date().toISOString() })
+    expect(returned.status).toBe(200)
+    const restored = await prisma.careTask.findFirstOrThrow({ where: { id: task.id } })
+    expect(restored.status).toBe('pending')
+  })
+
+  it('只有接班人可以确认交接且不改变任务状态', async () => {
+    const stamp = Date.now().toString(36)
+    const orgId = BigInt(demoId)
+    const from = await prisma.hrEmployee.create({ data: { orgId, empNo: `HF${stamp}`, name: '交' } })
+    const to = await prisma.hrEmployee.create({ data: { orgId, empNo: `HT${stamp}`, name: '接' } })
+    const shift = await prisma.careShift.create({
+      data: { orgId, name: `交接${stamp}`, startTime: new Date('1970-01-01T08:00:00Z'), endTime: new Date('1970-01-01T16:00:00Z') },
+    })
+    const bed = await layout(orgId, `H${stamp}`)
+    const elder = await prisma.eldElder.create({ data: { orgId, groupId, archiveNo: `H${stamp}`, name: '交接', missingContactReason: '测试' } })
+    const admission = await prisma.chkAdmission.create({
+      data: { orgId, admissionNo: `H${stamp}`, elderId: elder.id, bedId: bed.id, admitDate: new Date('2026-11-01'), status: 'in_residence' },
+    })
+    const task = await prisma.careTask.create({
+      data: { orgId, admissionId: admission.id, elderId: elder.id, scheduleDate: new Date('2026-12-02'), status: 'pending' },
+    })
+    const handover = await prisma.careHandover.create({
+      data: {
+        orgId,
+        shiftDate: new Date('2026-12-02'),
+        fromShiftId: shift.id,
+        toShiftId: shift.id,
+        fromEmployeeId: from.id,
+        toEmployeeId: to.id,
+        status: 'draft',
+        items: { create: [{ itemType: 'task', bizId: task.id, content: '未完成' }] },
+      },
+    })
+    const denied = await request(app).post(`/api/care/handovers/${handover.id}/confirm`).set(auth(token, demoId))
+    expect(denied.status).toBe(403)
+    const password = 'Secret@123456'
+    const user = await prisma.sysUser.create({
+      data: { username: `ho${stamp}`, passwordHash: await bcrypt.hash(password, 10), displayName: '接班', status: 'enabled', defaultOrgId: orgId, employeeId: to.id },
+    })
+    await prisma.sysUserOrgScope.create({ data: { userId: user.id, orgId } })
+    const role = await prisma.sysRole.findFirstOrThrow({ where: { code: 'super_admin', deleted: false } })
+    await prisma.sysUserRole.create({ data: { userId: user.id, roleId: role.id, orgId } })
+    const signed = await login(user.username, password)
+    const access = (signed.body.data as LoginData).accessToken
+    const confirmed = await request(app).post(`/api/care/handovers/${handover.id}/confirm`).set(auth(access, demoId))
+    expect(confirmed.status).toBe(200)
+    const stored = await prisma.careTask.findFirstOrThrow({ where: { id: task.id } })
+    expect(stored.status).toBe('pending')
+  })
+
+  it('同一给药时点重复发药不重复扣库存', async () => {
+    const stamp = Date.now().toString(36)
+    const orgId = BigInt(demoId)
+    const elder = await prisma.eldElder.create({ data: { orgId, groupId, archiveNo: `DP${stamp}`, name: '重复发药', missingContactReason: '测试' } })
+    const warehouse = await prisma.medWarehouse.create({ data: { orgId, name: `仓${stamp}`, whType: 'store' } })
+    const drug = await prisma.medDrug.create({ data: { orgId, code: `DP${stamp}`, name: '重复药', unit: '片' } })
+    const stock = await prisma.medStock.create({
+      data: { orgId, warehouseId: warehouse.id, drugId: drug.id, batchNo: `B${stamp}`, expireDate: new Date('2027-12-31'), qty: '5' },
+    })
+    const order = await prisma.medOrder.create({
+      data: { orgId, elderId: elder.id, orderNo: `DP${stamp}`, startDate: new Date('2026-11-01'), status: 'active' },
+    })
+    const item = await prisma.medOrderItem.create({
+      data: { orderId: order.id, drugSource: 'stock', drugId: drug.id, drugName: '重复药', timePoints: '08:00', status: 'active' },
+    })
+    const body = { orderItemId: item.id.toString(), qty: '1', result: 'given', planTime: '2026-12-02 08:00' }
+    const first = await request(app).post('/api/med/dispenses').set(auth(token, demoId)).send(body)
+    const second = await request(app).post('/api/med/dispenses').set(auth(token, demoId)).send(body)
+    expect(first.status).toBe(200)
+    expect(second.status).toBe(409)
+    const stored = await prisma.medStock.findFirstOrThrow({ where: { id: stock.id } })
+    expect(Number(stored.qty)).toBe(4)
+  })
+
+  it('清洁权限只能把待清洁改为空闲', async () => {
+    const stamp = Date.now().toString(36)
+    const orgId = BigInt(demoId)
+    const bed = await layout(orgId, `CL${stamp}`)
+    const clean = await prisma.sysPermission.findFirstOrThrow({ where: { code: 'bed:clean:complete' } })
+    const board = await prisma.sysPermission.findFirstOrThrow({ where: { code: 'bed:board:view' } })
+    const role = await prisma.sysRole.create({ data: { orgId, code: `clean${stamp}`, name: '保洁', dataScope: 'org', status: 'enabled' } })
+    await prisma.sysRolePermission.createMany({ data: [{ roleId: role.id, permissionId: clean.id }, { roleId: role.id, permissionId: board.id }] })
+    const password = 'Secret@123456'
+    const user = await prisma.sysUser.create({
+      data: { username: `cl${stamp}`, passwordHash: await bcrypt.hash(password, 10), displayName: '保洁', status: 'enabled', defaultOrgId: orgId },
+    })
+    await prisma.sysUserOrgScope.create({ data: { userId: user.id, orgId } })
+    await prisma.sysUserRole.create({ data: { userId: user.id, roleId: role.id, orgId } })
+    const signed = await login(user.username, password)
+    const access = (signed.body.data as LoginData).accessToken
+    const blocked = await request(app).post(`/api/bed/beds/${bed.id}/status`).set(auth(access, demoId)).send({ version: bed.version, status: 'disabled', reason: '停用' })
+    expect(blocked.status).toBe(403)
+    await prisma.bedBed.update({ where: { id: bed.id }, data: { status: 'to_clean' } })
+    const cleaned = await request(app).post(`/api/bed/beds/${bed.id}/clean`).set(auth(access, demoId)).send({ version: bed.version })
+    expect(cleaned.status).toBe(200)
+    const stored = await prisma.bedBed.findFirstOrThrow({ where: { id: bed.id } })
+    expect(stored.status).toBe('vacant')
+    const again = await request(app).post(`/api/bed/beds/${bed.id}/clean`).set(auth(access, demoId)).send({ version: stored.version })
+    expect(again.status).toBe(409)
+  })
+
+  it('评估缺项不能确认，答完后按选项计分', async () => {
+    const stamp = Date.now().toString(36)
+    const orgId = BigInt(demoId)
+    const elder = await prisma.eldElder.create({ data: { orgId, groupId, archiveNo: `AS${stamp}`, name: '评估', missingContactReason: '测试' } })
+    const scale = await prisma.chkAssessScale.create({ data: { orgId, code: `SC${stamp}`, name: '移动量表', status: 'enabled' } })
+    await prisma.chkAssessScaleItem.create({
+      data: { scaleId: scale.id, itemNo: '1', title: '进食', options: [{ value: 'a', label: '独立', score: 2 }], sortNo: 0 },
+    })
+    await prisma.chkAssessScaleItem.create({
+      data: { scaleId: scale.id, itemNo: '2', title: '行走', options: [{ value: 'b', label: '协助', score: 1 }], sortNo: 1 },
+    })
+    const draft = await request(app).post('/api/chk/assessments').set(auth(token, demoId)).send({
+      elderId: elder.id.toString(),
+      scaleId: scale.id.toString(),
+      answers: { '1': 'a' },
+    })
+    expect(draft.status).toBe(200)
+    const missing = await request(app).post(`/api/chk/assessments/${draft.body.data.id}/confirm`).set(auth(token, demoId)).send({})
+    expect(missing.status).toBe(400)
+    const full = await request(app).post('/api/chk/assessments').set(auth(token, demoId)).send({
+      elderId: elder.id.toString(),
+      scaleId: scale.id.toString(),
+      answers: { '1': 'a', '2': 'b' },
+    })
+    const confirmed = await request(app).post(`/api/chk/assessments/${full.body.data.id}/confirm`).set(auth(token, demoId)).send({})
+    expect(confirmed.status).toBe(200)
+    const stored = await prisma.chkAssessment.findFirstOrThrow({ where: { id: BigInt(full.body.data.id) } })
+    expect(stored.status).toBe('confirmed')
+    expect(Number(stored.totalScore)).toBe(3)
+  })
+
+  it('没有事件权限不能读取事件照片', async () => {
+    const stamp = Date.now().toString(36)
+    const orgId = BigInt(demoId)
+    const type = await prisma.aeEventType.create({ data: { orgId, code: `AE${stamp}`, name: '跌倒' } })
+    const event = await prisma.aeEvent.create({
+      data: { orgId, eventNo: `AE${stamp}`, eventTypeId: type.id, occurAt: new Date(), description: '现场', severity: 'minor', status: 'reported' },
+    })
+    const uploaded = await request(app)
+      .post('/api/sys/attachments')
+      .set(auth(token, demoId))
+      .field('bizType', 'ae_event')
+      .field('bizId', event.id.toString())
+      .attach('file', Buffer.from('现场记录'), { filename: 'note.txt', contentType: 'text/plain' })
+    expect(uploaded.status).toBe(200)
+    const password = 'Secret@123456'
+    const user = await prisma.sysUser.create({
+      data: { username: `ph${stamp}`, passwordHash: await bcrypt.hash(password, 10), displayName: '无事件', status: 'enabled', defaultOrgId: orgId },
+    })
+    await prisma.sysUserOrgScope.create({ data: { userId: user.id, orgId } })
+    const signed = await login(user.username, password)
+    const access = (signed.body.data as LoginData).accessToken
+    const denied = await request(app).get('/api/sys/attachments').query({ page: 1, pageSize: 10, bizType: 'ae_event', bizId: event.id.toString() }).set(auth(access, demoId))
+    expect(denied.status).toBe(403)
+  })
 })

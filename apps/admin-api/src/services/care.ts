@@ -1,9 +1,8 @@
 import { actor } from '../lib/context.js'
 import { ApiError, requireReason } from '../lib/errors.js'
 import { blocked, changed, removed } from '../lib/revise.js'
-import { withElderName } from '../lib/elder-name.js'
 import { addDays, parseDate } from '../lib/ids.js'
-import { getDb, isUniqueViolation, rethrow, transaction } from '../repositories/db.js'
+import { getDb, isUniqueViolation, rethrow, transaction, type Db } from '../repositories/db.js'
 import { assertOrgWritable } from './access.js'
 import { auditLog } from './audit.js'
 
@@ -11,6 +10,73 @@ const org = () => actor().orgId
 
 function selfAssignee() {
   return actor().dataScope === 'self' ? actor().employeeId ?? 0n : undefined
+}
+
+function clockMinutes(value: Date): number {
+  return value.getUTCHours() * 60 + value.getUTCMinutes()
+}
+
+function clockText(value: Date): string {
+  return `${String(value.getUTCHours()).padStart(2, '0')}:${String(value.getUTCMinutes()).padStart(2, '0')}`
+}
+
+function parseSlot(timeSlot: string | null | undefined): number | null {
+  if (!timeSlot) return null
+  const matched = timeSlot.match(/(\d{1,2}):(\d{2})/)
+  if (!matched) return null
+  const hours = Number(matched[1])
+  const minutes = Number(matched[2])
+  if (hours > 23 || minutes > 59) return null
+  return hours * 60 + minutes
+}
+
+function shiftCovers(shift: { startTime: Date; endTime: Date; crossMidnight: boolean }, minutes: number): boolean {
+  const start = clockMinutes(shift.startTime)
+  const end = clockMinutes(shift.endTime)
+  if (shift.crossMidnight) return minutes >= start || minutes < end
+  return minutes >= start && minutes < end
+}
+
+function dueOn(scheduleDate: Date, minutes: number, crossMidnight: boolean, shiftStart: number): Date {
+  const due = new Date(scheduleDate)
+  if (crossMidnight && minutes < shiftStart) due.setUTCDate(due.getUTCDate() + 1)
+  due.setUTCHours(Math.floor(minutes / 60), minutes % 60, 0, 0)
+  return due
+}
+
+function bedLabel(bed: { bedNo: string; room: { roomNo: string; floor?: { name: string; building?: { name: string } } } } | null): string | null {
+  if (!bed) return null
+  const building = bed.room.floor?.building?.name
+  const floor = bed.room.floor?.name
+  return [building, floor, `${bed.room.roomNo}-${bed.bedNo}`].filter(Boolean).join(' ')
+}
+
+async function resolveAssignee(db: Db, bedId: bigint | null, scheduleDate: Date, timeSlot: string | null) {
+  const slot = parseSlot(timeSlot)
+  let floorId: bigint | null = null
+  if (bedId) {
+    const bed = await db.bedBed.findFirst({ where: { id: bedId }, include: { room: true } })
+    floorId = bed?.room.floorId ?? null
+  }
+  const schedules = await db.careSchedule.findMany({
+    where: {
+      orgId: org(),
+      deleted: false,
+      scheduleDate,
+      status: 'published',
+      ...(floorId ? { OR: [{ floorId }, { floorId: null }] } : { floorId: null }),
+    },
+    include: { shift: true },
+  })
+  const covering = slot == null ? schedules : schedules.filter((row) => shiftCovers(row.shift, slot))
+  const floorMatches = covering.filter((row) => floorId != null && row.floorId === floorId)
+  const chosen = floorMatches.length === 1 ? floorMatches[0] : floorMatches.length === 0 && covering.length === 1 ? covering[0] : null
+  const minutes = slot ?? (chosen ? clockMinutes(chosen.shift.startTime) : null)
+  return {
+    shiftId: chosen?.shiftId ?? null,
+    assigneeId: chosen?.employeeId ?? null,
+    dueTime: minutes == null || !chosen ? null : dueOn(scheduleDate, minutes, chosen.shift.crossMidnight, clockMinutes(chosen.shift.startTime)),
+  }
 }
 
 export async function listLevels() {
@@ -177,6 +243,7 @@ export async function listSchedules(date?: string) {
   const employeeId = selfAssignee()
   return getDb().careSchedule.findMany({
     where: { orgId: org(), deleted: false, ...(date ? { scheduleDate: parseDate(date) } : {}), ...(employeeId ? { employeeId } : {}) },
+    include: { shift: true, floor: true },
     orderBy: { scheduleDate: 'asc' },
   })
 }
@@ -202,6 +269,7 @@ export async function createSchedule(input: { scheduleDate: string; shiftId: str
         createdBy: actor().userId,
       },
     })
+    await assignOpenTasks(getDb(), scheduleDate, row.floorId, row.shiftId, row.employeeId)
     await auditLog({ module: 'care', action: 'schedule', bizType: 'schedule', bizId: row.id, summary: input.scheduleDate })
     return row
   } catch (error) {
@@ -309,6 +377,7 @@ export async function publishPlan(id: bigint) {
       const day = addDays(plan.effectiveFrom, offset)
       if (plan.effectiveTo && day > plan.effectiveTo) break
       for (const item of plan.items) {
+        const assigned = await resolveAssignee(db, plan.admission.bedId, day, item.timeSlot)
         await db.careTask.create({
           data: {
             orgId: org(),
@@ -318,6 +387,9 @@ export async function publishPlan(id: bigint) {
             elderId: plan.elderId,
             bedId: plan.admission.bedId,
             scheduleDate: day,
+            shiftId: assigned.shiftId,
+            assigneeId: assigned.assigneeId,
+            dueTime: assigned.dueTime,
             status: 'pending',
             createdBy: actor().userId,
           },
@@ -329,26 +401,57 @@ export async function publishPlan(id: bigint) {
   await auditLog({ module: 'care', action: 'publish', bizType: 'plan', bizId: id, summary: '发布护理计划' })
 }
 
-export async function listTasks(date?: string) {
-  const assigneeId = selfAssignee()
+export async function listTasks(query: { date?: string; floorId?: string; status?: string; scope?: 'mine' | 'team' } = {}) {
   const canViewAll = actor().permissions.has('care:plan:view') && actor().dataScope !== 'self'
+  const wantTeam = query.scope === 'team' || (query.scope == null && canViewAll)
+  const mine = !wantTeam || !canViewAll
+  if (mine && !actor().employeeId) {
+    if (actor().dataScope === 'self') throw new ApiError(403, '当前账号未绑定员工')
+    return []
+  }
   const rows = await getDb().careTask.findMany({
     where: {
       orgId: org(),
       deleted: false,
-      ...(date ? { scheduleDate: parseDate(date) } : {}),
-      ...(canViewAll ? {} : { assigneeId: assigneeId ?? actor().employeeId ?? 0n }),
+      ...(query.date ? { scheduleDate: parseDate(query.date) } : {}),
+      ...(query.status ? { status: query.status } : {}),
+      ...(mine ? { assigneeId: actor().employeeId ?? 0n } : {}),
+      ...(query.floorId ? { bed: { room: { floorId: BigInt(query.floorId) } } } : {}),
     },
-    orderBy: { dueTime: 'asc' },
-    include: { records: { where: { correctsId: null, deleted: false }, take: 1 } },
+    orderBy: [{ dueTime: 'asc' }, { id: 'asc' }],
+    include: {
+      records: { where: { correctsId: null, deleted: false }, take: 1 },
+      elder: { select: { name: true } },
+      bed: { include: { room: { include: { floor: { include: { building: true } } } } } },
+      planItem: { include: { careItem: true } },
+      shift: true,
+    },
   })
-  return withElderName(rows)
+  return rows.map((row) => ({
+    id: row.id,
+    scheduleDate: row.scheduleDate,
+    status: row.status,
+    dueTime: row.dueTime,
+    elderId: row.elderId,
+    elderName: row.elder.name,
+    admissionId: row.admissionId,
+    bedId: row.bedId,
+    bedLabel: bedLabel(row.bed),
+    floorId: row.bed?.room.floorId ?? null,
+    itemName: row.planItem?.careItem.name ?? '护理',
+    requirement: row.planItem?.requirement ?? null,
+    shiftName: row.shift?.name ?? null,
+    skipReason: row.skipReason,
+    records: row.records.map((record) => ({ id: record.id })),
+  }))
 }
 
 export async function completeTask(id: bigint, input: { executedAt?: string; remark?: string }) {
   try {
     const task = await getDb().careTask.findFirst({ where: { id, orgId: org(), deleted: false } })
     if (!task) throw new ApiError(404, '任务不存在')
+    if (task.status !== 'pending') throw new ApiError(409, '任务不能登记')
+    if (actor().dataScope === 'self' && !actor().employeeId) throw new ApiError(403, '当前账号未绑定员工')
     if (actor().dataScope === 'self' && task.assigneeId !== actor().employeeId) throw new ApiError(403, '只能登记自己的任务')
     const row = await transaction(async (db) => {
       const exists = await db.careRecord.findFirst({ where: { taskId: id, correctsId: null, deleted: false } })
@@ -377,6 +480,11 @@ export async function completeTask(id: bigint, input: { executedAt?: string; rem
 
 export async function skipTask(id: bigint, reason: string) {
   requireReason(reason, '未执行必须选择原因')
+  const task = await getDb().careTask.findFirst({ where: { id, orgId: org(), deleted: false } })
+  if (!task) throw new ApiError(404, '任务不存在')
+  if (task.status !== 'pending') throw new ApiError(409, '任务不能登记')
+  if (actor().dataScope === 'self' && !actor().employeeId) throw new ApiError(403, '当前账号未绑定员工')
+  if (actor().dataScope === 'self' && task.assigneeId !== actor().employeeId) throw new ApiError(403, '只能登记自己的任务')
   const result = await getDb().careTask.updateMany({ where: { id, orgId: org(), status: 'pending', deleted: false }, data: { status: 'skipped', skipReason: reason, updatedBy: actor().userId } })
   if (result.count === 0) throw new ApiError(409, '任务不能重复登记')
 }
@@ -403,15 +511,31 @@ export async function correctRecord(id: bigint, input: { remark?: string; reason
 }
 
 export async function listLeaves() {
-  return getDb().careLeave.findMany({ where: { orgId: org(), deleted: false }, orderBy: { startAt: 'desc' } })
+  const rows = await getDb().careLeave.findMany({
+    where: { orgId: org(), deleted: false },
+    orderBy: { startAt: 'desc' },
+    include: { admission: { include: { elder: true, bed: { include: { room: { include: { floor: { include: { building: true } } } } } } } } },
+  })
+  return rows.map((row) => ({
+    ...row,
+    elderId: row.admission.elderId,
+    elderName: row.admission.elder.name,
+    admissionStatus: row.admission.status,
+    bedLabel: bedLabel(row.admission.bed),
+  }))
 }
 
 export async function createLeave(input: { admissionId: string; leaveType?: string; startAt: string; expectedReturnAt?: string; keepBed?: boolean; reason?: string }) {
   await assertOrgWritable()
   const admission = await getDb().chkAdmission.findFirst({ where: { id: BigInt(input.admissionId), orgId: org(), deleted: false } })
   if (!admission) throw new ApiError(404, '入住不存在')
+  if (admission.status !== 'in_residence') throw new ApiError(400, '当前入住不能请假')
+  const away = await getDb().careLeave.findFirst({ where: { admissionId: admission.id, status: 'away', deleted: false } })
+  if (away) throw new ApiError(400, '已有未返院请假')
   const keepBed = input.keepBed ?? true
-  const row = await transaction(async (db) => {
+  let row
+  try {
+    row = await transaction(async (db) => {
     const leave = await db.careLeave.create({
       data: {
         orgId: org(),
@@ -431,19 +555,31 @@ export async function createLeave(input: { admissionId: string; leaveType?: stri
       data: { status: 'paused' },
     })
     return leave
-  })
+    })
+  } catch (error) {
+    if (isUniqueViolation(error)) throw new ApiError(400, '已有未返院请假')
+    throw error
+  }
   await auditLog({ module: 'care', action: 'leave', bizType: 'leave', bizId: row.id, summary: '请假' })
   return row
 }
 
-export async function returnLeave(id: bigint) {
+export async function returnLeave(id: bigint, input: { actualReturnAt?: string } = {}) {
   const leave = await getDb().careLeave.findFirst({ where: { id, orgId: org(), deleted: false } })
   if (!leave) throw new ApiError(404, '请假不存在')
+  if (leave.status !== 'away') throw new ApiError(400, '请假已返院')
+  const actual = input.actualReturnAt ? new Date(input.actualReturnAt) : new Date()
+  if (Number.isNaN(actual.getTime())) throw new ApiError(400, '返院时间不正确')
+  if (actual < leave.startAt) throw new ApiError(400, '返院时间不得早于离院时间')
   await transaction(async (db) => {
-    await db.careLeave.update({ where: { id }, data: { status: 'returned', actualReturnAt: new Date(), updatedBy: actor().userId } })
+    const updated = await db.careLeave.updateMany({
+      where: { id, status: 'away', deleted: false },
+      data: { status: 'returned', actualReturnAt: actual, updatedBy: actor().userId },
+    })
+    if (updated.count === 0) throw new ApiError(409, '请假已返院')
     await db.chkAdmission.update({ where: { id: leave.admissionId }, data: { status: 'in_residence' } })
     await db.careTask.updateMany({
-      where: { admissionId: leave.admissionId, status: 'paused', scheduleDate: { gte: parseDate(new Date().toISOString()) } },
+      where: { admissionId: leave.admissionId, status: 'paused', scheduleDate: { gte: parseDate(actual.toISOString()) } },
       data: { status: 'pending' },
     })
   })
@@ -496,20 +632,33 @@ export async function approveChange(input: { admissionId: string; changeType: st
   return row
 }
 
-export async function createServiceRecord(input: { admissionId: string; careItemId: string; quantity: string; chargeable?: boolean; remark?: string }) {
+export async function listItemOptions() {
+  return getDb().careItem.findMany({
+    where: { orgId: org(), deleted: false, status: 'enabled' },
+    select: { id: true, code: true, name: true, category: true, chargeable: true },
+    orderBy: { code: 'asc' },
+  })
+}
+
+export async function createServiceRecord(input: { admissionId: string; careItemId: string; quantity: string; remark?: string }) {
   await assertOrgWritable()
-  const admission = await getDb().chkAdmission.findFirst({ where: { id: BigInt(input.admissionId), orgId: org() } })
+  const admission = await getDb().chkAdmission.findFirst({ where: { id: BigInt(input.admissionId), orgId: org(), deleted: false } })
   if (!admission) throw new ApiError(404, '入住不存在')
+  if (admission.status !== 'in_residence' && admission.status !== 'on_leave') throw new ApiError(400, '当前入住不能登记护理')
+  const item = await getDb().careItem.findFirst({ where: { id: BigInt(input.careItemId), orgId: org(), deleted: false, status: 'enabled' } })
+  if (!item) throw new ApiError(400, '护理项目不可用')
+  const quantity = Number(input.quantity)
+  if (!(quantity > 0)) throw new ApiError(400, '数量必须大于 0')
   const row = await getDb().careServiceRecord.create({
     data: {
       orgId: org(),
       admissionId: admission.id,
       elderId: admission.elderId,
-      careItemId: BigInt(input.careItemId),
+      careItemId: item.id,
       serviceAt: new Date(),
-      quantity: input.quantity,
+      quantity: quantity.toFixed(2),
       executorId: actor().employeeId,
-      chargeable: input.chargeable ?? false,
+      chargeable: item.chargeable,
       remark: input.remark,
       createdBy: actor().userId,
     },
@@ -558,9 +707,136 @@ export async function createHandover(input: { shiftDate: string; fromShiftId: st
 }
 
 export async function confirmHandover(id: bigint) {
-  await getDb().careHandover.updateMany({
+  const row = await getDb().careHandover.findFirst({ where: { id, orgId: org(), deleted: false } })
+  if (!row) throw new ApiError(404, '交接不存在')
+  if (row.status !== 'draft') throw new ApiError(409, '交接已确认')
+  if (!actor().employeeId) throw new ApiError(403, '当前账号未绑定员工')
+  if (row.toEmployeeId !== actor().employeeId) throw new ApiError(403, '只能由接班人确认')
+  const result = await getDb().careHandover.updateMany({
     where: { id, orgId: org(), status: 'draft', deleted: false },
     data: { status: 'confirmed', confirmedAt: new Date(), updatedBy: actor().userId },
   })
+  if (result.count === 0) throw new ApiError(409, '交接已确认')
   await auditLog({ module: 'care', action: 'confirm', bizType: 'handover', bizId: id, summary: '确认交接' })
+}
+
+async function assignOpenTasks(db: Db, scheduleDate: Date, floorId: bigint | null, shiftId: bigint, employeeId: bigint) {
+  const shift = await db.careShift.findFirst({ where: { id: shiftId, deleted: false } })
+  if (!shift) return
+  const tasks = await db.careTask.findMany({
+    where: {
+      orgId: org(),
+      deleted: false,
+      scheduleDate,
+      status: { in: ['pending', 'paused'] },
+      assigneeId: null,
+      ...(floorId ? { bed: { room: { floorId } } } : {}),
+    },
+    include: { planItem: true, bed: { include: { room: true } } },
+  })
+  for (const task of tasks) {
+    const slot = parseSlot(task.planItem?.timeSlot)
+    if (slot != null && !shiftCovers(shift, slot)) continue
+    if (!floorId && task.bed?.room.floorId) {
+      const specific = await db.careSchedule.findFirst({
+        where: { orgId: org(), deleted: false, scheduleDate, floorId: task.bed.room.floorId, status: 'published' },
+      })
+      if (specific) continue
+    }
+    const minutes = slot ?? clockMinutes(shift.startTime)
+    await db.careTask.update({
+      where: { id: task.id },
+      data: {
+        shiftId,
+        assigneeId: employeeId,
+        dueTime: dueOn(scheduleDate, minutes, shift.crossMidnight, clockMinutes(shift.startTime)),
+        updatedBy: actor().userId,
+      },
+    })
+  }
+}
+
+export async function currentShift() {
+  const employeeId = actor().employeeId
+  if (!employeeId) return null
+  const now = new Date()
+  const today = parseDate(now.toISOString())
+  const yesterday = addDays(today, -1)
+  const rows = await getDb().careSchedule.findMany({
+    where: { orgId: org(), employeeId, deleted: false, scheduleDate: { in: [today, yesterday] } },
+    include: { shift: true, floor: true },
+  })
+  const minutes = now.getUTCHours() * 60 + now.getUTCMinutes()
+  const todayText = today.toISOString().slice(0, 10)
+  const yesterdayText = yesterday.toISOString().slice(0, 10)
+  const active = rows.find((row) => {
+    const date = row.scheduleDate.toISOString().slice(0, 10)
+    const start = clockMinutes(row.shift.startTime)
+    const end = clockMinutes(row.shift.endTime)
+    if (row.shift.crossMidnight) {
+      if (date === todayText && minutes >= start) return true
+      if (date === yesterdayText && minutes < end) return true
+      return false
+    }
+    return date === todayText && minutes >= start && minutes < end
+  }) ?? rows.find((row) => row.scheduleDate.toISOString().slice(0, 10) === todayText) ?? null
+  if (!active) return null
+  return {
+    scheduleId: active.id,
+    scheduleDate: active.scheduleDate.toISOString().slice(0, 10),
+    shiftId: active.shiftId,
+    shiftName: active.shift.name,
+    startTime: clockText(active.shift.startTime),
+    endTime: clockText(active.shift.endTime),
+    crossMidnight: active.shift.crossMidnight,
+    floorId: active.floorId,
+    floorName: active.floor?.name ?? null,
+  }
+}
+
+export async function handoverSuggestions(shiftDate: string) {
+  const date = parseDate(shiftDate)
+  const self = actor().dataScope === 'self'
+  const tasks = await listTasks({ date: shiftDate, scope: self ? 'mine' : 'team' })
+  const openTasks = tasks.filter((task) => task.status === 'pending' || task.status === 'paused')
+  let elderIds: bigint[] | null = null
+  if (self) {
+    const employeeId = actor().employeeId
+    if (!employeeId) throw new ApiError(403, '当前账号未绑定员工')
+    const assignments = await getDb().careAssignment.findMany({
+      where: {
+        orgId: org(),
+        employeeId,
+        deleted: false,
+        status: 'active',
+        startDate: { lte: date },
+        OR: [{ endDate: null }, { endDate: { gte: date } }],
+      },
+      select: { elderId: true },
+    })
+    elderIds = [...new Set([...openTasks.map((task) => task.elderId), ...assignments.map((item) => item.elderId)])]
+  }
+  const [events, leaves, shifts, employees] = await Promise.all([
+    getDb().aeEvent.findMany({
+      where: { orgId: org(), deleted: false, status: { in: ['reported', 'following'] }, ...(elderIds ? { elderId: { in: elderIds } } : {}) },
+      orderBy: { occurAt: 'desc' },
+      take: 50,
+      include: { elder: true },
+    }),
+    getDb().careLeave.findMany({
+      where: { orgId: org(), deleted: false, status: 'away', ...(elderIds ? { admission: { elderId: { in: elderIds } } } : {}) },
+      include: { admission: { include: { elder: true } } },
+      orderBy: { expectedReturnAt: 'asc' },
+    }),
+    getDb().careShift.findMany({ where: { orgId: org(), deleted: false, status: 'enabled' }, orderBy: { startTime: 'asc' } }),
+    getDb().hrEmployee.findMany({ where: { orgId: org(), deleted: false, status: 'active' }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
+  ])
+  return {
+    shiftDate: date.toISOString().slice(0, 10),
+    tasks: openTasks.map((task) => ({ itemType: 'task', bizId: task.id, content: `${task.elderName} ${task.itemName} 未完成` })),
+    events: events.map((event) => ({ itemType: 'event', bizId: event.id, content: `${event.elder?.name ?? '事件'} ${event.eventNo} 未结` })),
+    leaves: leaves.map((leave) => ({ itemType: 'leave', bizId: leave.id, content: `${leave.admission.elder.name} 预计返院 ${leave.expectedReturnAt?.toISOString() ?? '-'}` })),
+    shifts,
+    employees,
+  }
 }

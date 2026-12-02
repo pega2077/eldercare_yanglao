@@ -1694,6 +1694,7 @@ model MedDispense {
   orgId       BigInt    @map("org_id")
   orderItemId BigInt    @map("order_item_id")
   planTime    DateTime? @map("plan_time") @db.Timestamptz(6)
+  planSlot    String?   @map("plan_slot") @db.VarChar(16)
   actualTime  DateTime? @map("actual_time") @db.Timestamptz(6)
   qty         Decimal   @default(0) @db.Decimal(12, 3)
   dispenserId BigInt?   @map("dispenser_id")

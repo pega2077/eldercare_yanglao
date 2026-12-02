@@ -51,11 +51,12 @@ export async function me(userId: bigint, orgId: bigint | null) {
   const user = await getDb().sysUser.findFirst({ where: { id: userId, deleted: false } })
   if (!user || user.status !== 'enabled') throw new ApiError(401, '账号已停用')
   const orgs = await orgCards(userId)
-  const access = orgId ? await loadAccess(userId, orgId) : { permissions: [] as string[], dataScope: 'org' as const }
+  const access = orgId ? await loadAccess(userId, orgId) : { permissions: [] as string[], dataScope: 'org' as const, employeeId: user.employeeId }
   return {
-    user: { id: user.id, username: user.username, displayName: user.displayName, defaultOrgId: user.defaultOrgId },
+    user: { id: user.id, username: user.username, displayName: user.displayName, defaultOrgId: user.defaultOrgId, employeeId: user.employeeId },
     orgs,
     permissions: access.permissions,
     dataScope: access.dataScope,
+    employeeId: 'employeeId' in access ? access.employeeId : user.employeeId,
   }
 }

@@ -13,6 +13,12 @@ import { storage } from './storage.js'
 const ACCESS: Record<AttachmentBizType, { view: string; edit: string }> = {
   elder_photo: { view: 'eld:profile:view', edit: 'eld:profile:edit' },
   elder_file: { view: 'eld:profile:view', edit: 'eld:profile:edit' },
+  ae_event: { view: 'ae:event:view', edit: 'ae:event:edit' },
+}
+
+function canUpload(bizType: AttachmentBizType): boolean {
+  if (bizType === ATTACHMENT_BIZ.aeEvent) return hasPerm('ae:event:edit') || hasPerm('ae:event:create')
+  return hasPerm(ACCESS[bizType].edit)
 }
 
 function asBiz(value: string): AttachmentBizType {
@@ -70,7 +76,7 @@ export async function createAttachment(
 ) {
   await assertOrgWritable()
   const bizType = asBiz(input.bizType)
-  if (!hasPerm(ACCESS[bizType].edit)) throw new ApiError(403, '没有权限')
+  if (!canUpload(bizType)) throw new ApiError(403, '没有权限')
   const bizId = BigInt(input.bizId)
   let inspected
   try {
@@ -79,10 +85,18 @@ export async function createAttachment(
     await discardTemp(file.path)
     throw error
   }
-  const elder = await getDb().eldElder.findFirst({ where: { id: bizId, orgId: actor().orgId, deleted: false } })
-  if (!elder) {
-    await discardTemp(file.path)
-    throw new ApiError(400, '老人档案不存在')
+  if (bizType === ATTACHMENT_BIZ.aeEvent) {
+    const event = await getDb().aeEvent.findFirst({ where: { id: bizId, orgId: actor().orgId, deleted: false } })
+    if (!event) {
+      await discardTemp(file.path)
+      throw new ApiError(400, '事件不存在')
+    }
+  } else {
+    const elder = await getDb().eldElder.findFirst({ where: { id: bizId, orgId: actor().orgId, deleted: false } })
+    if (!elder) {
+      await discardTemp(file.path)
+      throw new ApiError(400, '老人档案不存在')
+    }
   }
   let body: Buffer
   try {

@@ -25,7 +25,7 @@ jobs:
       JWT_REFRESH_SECRET: ci-refresh-secret-please-32
       PORT: 4000
       UPLOAD_DIR: uploads
-      CORS_ORIGIN: http://localhost:5173
+      CORS_ORIGIN: http://localhost:5173,http://localhost:5174
       ENABLE_SCHEDULER: "false"
     steps:
       - uses: actions/checkout@v4

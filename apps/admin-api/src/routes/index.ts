@@ -20,6 +20,7 @@ import * as rcp from '../services/rcp.js'
 import * as chk from '../services/chk.js'
 import * as fee from '../services/fee.js'
 import * as care from '../services/care.js'
+import * as staff from '../services/staff.js'
 import * as med from '../services/med.js'
 import * as diet from '../services/diet.js'
 import * as ae from '../services/ae.js'
@@ -229,6 +230,7 @@ guarded.delete('/bed/beds/:id', requirePermission('bed:setting:edit'), asyncHand
   ok(res, true)
 }))
 guarded.post('/bed/beds/:id/status', requirePermission('bed:status:change'), asyncHandler(async (req, res) => ok(res, await bed.changeBedStatus(toId(req.params.id), req.body))))
+guarded.post('/bed/beds/:id/clean', requirePermission('bed:clean:complete'), asyncHandler(async (req, res) => ok(res, await bed.cleanBed(toId(req.params.id), Number(req.body.version)))))
 guarded.get('/bed/board', requirePermission('bed:board:view'), asyncHandler(async (_req, res) => ok(res, await bed.bedBoard())))
 
 guarded.get('/elders', requirePermission('eld:profile:view'), validate(page), asyncHandler(async (_req, res) => {
@@ -384,6 +386,7 @@ guarded.delete('/care/levels/:id', requirePermission('care:plan:edit'), asyncHan
   await care.deleteLevel(toId(req.params.id))
   ok(res, true)
 }))
+guarded.get('/care/items/options', requirePermission('care:service:create'), asyncHandler(async (_req, res) => ok(res, await care.listItemOptions())))
 guarded.get('/care/items', requirePermission('care:plan:edit'), asyncHandler(async (_req, res) => ok(res, await care.listItems())))
 guarded.post('/care/items', requirePermission('care:plan:edit'), asyncHandler(async (req, res) => ok(res, await care.saveItem(req.body))))
 guarded.patch('/care/items/:id', requirePermission('care:plan:edit'), asyncHandler(async (req, res) => ok(res, await care.updateItem(toId(req.params.id), Number(req.body.version), req.body))))
@@ -417,7 +420,13 @@ guarded.get('/care/tasks', asyncHandler(async (req, res) => {
     res.status(403).json({ code: 403, message: '没有权限', data: null })
     return
   }
-  ok(res, await care.listTasks(typeof req.query.date === 'string' ? req.query.date : undefined))
+  const scope = req.query.scope === 'team' || req.query.scope === 'mine' ? req.query.scope : undefined
+  ok(res, await care.listTasks({
+    date: typeof req.query.date === 'string' ? req.query.date : undefined,
+    floorId: typeof req.query.floorId === 'string' ? req.query.floorId : undefined,
+    status: typeof req.query.status === 'string' ? req.query.status : undefined,
+    scope,
+  }))
 }))
 guarded.post('/care/tasks/:id/complete', requirePermission('care:task:execute'), asyncHandler(async (req, res) => ok(res, await care.completeTask(toId(req.params.id), req.body))))
 guarded.post('/care/tasks/:id/skip', requirePermission('care:task:execute'), asyncHandler(async (req, res) => {
@@ -428,11 +437,15 @@ guarded.post('/care/records/:id/correct', requirePermission('care:plan:edit'), a
 guarded.get('/care/leaves', requirePermission('care:leave:view'), asyncHandler(async (_req, res) => ok(res, await care.listLeaves())))
 guarded.post('/care/leaves', requirePermission('care:leave:create'), asyncHandler(async (req, res) => ok(res, await care.createLeave(req.body))))
 guarded.post('/care/leaves/:id/return', requirePermission('care:leave:edit'), asyncHandler(async (req, res) => {
-  await care.returnLeave(toId(req.params.id))
+  const body = req.body as { actualReturnAt?: string }
+  await care.returnLeave(toId(req.params.id), body ?? {})
   ok(res, true)
 }))
 guarded.post('/care/changes', requirePermission('care:change:approve'), asyncHandler(async (req, res) => ok(res, await care.approveChange(req.body))))
 guarded.post('/care/service-records', requirePermission('care:service:create'), asyncHandler(async (req, res) => ok(res, await care.createServiceRecord(req.body))))
+guarded.get('/care/handovers/suggestions', requirePermission('care:handover:create'), asyncHandler(async (req, res) => {
+  ok(res, await care.handoverSuggestions(typeof req.query.shiftDate === 'string' ? req.query.shiftDate : new Date().toISOString().slice(0, 10)))
+}))
 guarded.get('/care/handovers', requirePermission('care:handover:view'), asyncHandler(async (_req, res) => ok(res, await care.listHandovers())))
 guarded.post('/care/handovers', requirePermission('care:handover:create'), asyncHandler(async (req, res) => ok(res, await care.createHandover(req.body))))
 guarded.post('/care/handovers/:id/confirm', requirePermission('care:handover:edit'), asyncHandler(async (req, res) => {
@@ -467,6 +480,11 @@ guarded.post('/med/own-drugs/:id/return', requirePermission('med:own:edit'), asy
   ok(res, true)
 }))
 guarded.get('/med/own-drugs/:id/txns', requirePermission('med:own:view'), asyncHandler(async (req, res) => ok(res, await med.ownDrugTxns(toId(req.params.id)))))
+guarded.get('/med/todos', requirePermission('med:order:view'), asyncHandler(async (req, res) => ok(res, await med.listTodos({
+  date: typeof req.query.date === 'string' ? req.query.date : undefined,
+  elderId: typeof req.query.elderId === 'string' ? req.query.elderId : undefined,
+}))))
+guarded.post('/med/order-items/:id/time-points', requirePermission('med:order:edit'), asyncHandler(async (req, res) => ok(res, await med.setTimePoints(toId(req.params.id), String(req.body.timePoints ?? '')))))
 guarded.get('/med/orders', requirePermission('med:order:view'), asyncHandler(async (_req, res) => ok(res, await med.listOrders())))
 guarded.post('/med/orders', requirePermission('med:order:create'), asyncHandler(async (req, res) => ok(res, await med.createOrder(req.body))))
 guarded.post('/med/orders/:id/stop', requirePermission('med:order:edit'), asyncHandler(async (req, res) => {
@@ -501,7 +519,13 @@ guarded.post('/diet/deliveries/:id/sign', requirePermission('diet:delivery:sign'
 }))
 guarded.get('/diet/intake', requirePermission('diet:plan:view'), asyncHandler(async (req, res) => ok(res, await diet.intake(String(req.query.elderId ?? ''), typeof req.query.date === 'string' ? req.query.date : undefined))))
 
-guarded.get('/ae/types', requirePermission('ae:type:view'), asyncHandler(async (_req, res) => ok(res, await ae.listTypes())))
+guarded.get('/ae/types', asyncHandler(async (_req, res) => {
+  if (!actor().permissions.has('ae:type:view') && !actor().permissions.has('ae:event:view') && !actor().permissions.has('ae:event:create')) {
+    res.status(403).json({ code: 403, message: '没有权限', data: null })
+    return
+  }
+  ok(res, await ae.listTypes())
+}))
 guarded.post('/ae/types', requirePermission('ae:type:edit'), asyncHandler(async (req, res) => ok(res, await ae.saveType(req.body))))
 guarded.patch('/ae/types/:id', requirePermission('ae:type:edit'), asyncHandler(async (req, res) => ok(res, await ae.updateType(toId(req.params.id), Number(req.body.version), req.body))))
 guarded.delete('/ae/types/:id', requirePermission('ae:type:edit'), asyncHandler(async (req, res) => {
@@ -528,6 +552,10 @@ guarded.post('/ae/events/:id/reopen', requirePermission('ae:event:reopen'), asyn
 }))
 guarded.get('/ae/stats', requirePermission('ae:analysis:view'), asyncHandler(async (_req, res) => ok(res, await ae.stats())))
 guarded.post('/ae/analyses', requirePermission('ae:analysis:view'), asyncHandler(async (req, res) => ok(res, await ae.saveAnalysis(req.body))))
+
+guarded.get('/staff/workbench', asyncHandler(async (_req, res) => ok(res, await staff.workbench())))
+guarded.get('/staff/elders', asyncHandler(async (req, res) => ok(res, await staff.searchElders(typeof req.query.keyword === 'string' ? req.query.keyword : undefined))))
+guarded.get('/staff/elders/:id', asyncHandler(async (req, res) => ok(res, await staff.elderSummary(toId(req.params.id)))))
 
 guarded.get('/rpt/elders', requirePermission('rpt:view'), asyncHandler(async (req, res) => {
   rpt.assertReportScope(typeof req.query.group === 'string' ? req.query.group : undefined)
