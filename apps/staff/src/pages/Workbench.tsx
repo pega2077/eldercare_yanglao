@@ -47,6 +47,14 @@ export function Workbench() {
       {!data?.employeeId ? <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="当前账号未绑定员工，需要员工身份的登记请联系管理员。" /> : null}
       {typeof data?.counts.teamTasks === 'number' ? <Alert type="info" showIcon style={{ marginBottom: 12 }} message={`班组未完成护理 ${data.counts.teamTasks} 项`} /> : null}
       <Row gutter={[12, 12]}>
+        <Col span={12}>
+          <Link to="/profile">
+            <Card size="small" hoverable>
+              <div style={{ fontWeight: 600 }}>个人信息</div>
+              <div>账号与员工</div>
+            </Card>
+          </Link>
+        </Col>
         {entries.map((entry) => {
           const count = COUNT_KEY[entry.path] ? data?.counts[COUNT_KEY[entry.path]] : undefined
           return (

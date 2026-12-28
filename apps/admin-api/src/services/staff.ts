@@ -34,6 +34,71 @@ async function scopedElderIds(employeeId: bigint, dateText: string): Promise<big
   return [...new Set([...assignments, ...tasks].map((row) => row.elderId))]
 }
 
+export async function profile() {
+  const userId = actor().userId
+  const user = await getDb().sysUser.findFirst({
+    where: { id: userId, deleted: false },
+    select: {
+      username: true,
+      displayName: true,
+      phone: true,
+      email: true,
+      status: true,
+      lastLoginAt: true,
+      employeeId: true,
+    },
+  })
+  if (!user || user.status !== 'enabled') throw new ApiError(401, '账号已停用')
+  const roleRows = await getDb().sysUserRole.findMany({
+    where: { userId, orgId: org(), deleted: false },
+    include: { role: true },
+  })
+  let employee: {
+    empNo: string
+    name: string
+    gender: string | null
+    phone: string | null
+    deptName: string | null
+    positionName: string | null
+    hireDate: Date | null
+    qualification: string | null
+    status: string
+    idCard: string | null
+  } | null = null
+  if (user.employeeId) {
+    const row = await getDb().hrEmployee.findFirst({
+      where: { id: user.employeeId, deleted: false },
+      include: { department: true, position: true },
+    })
+    if (row) {
+      employee = {
+        empNo: row.empNo,
+        name: row.name,
+        gender: row.gender,
+        phone: row.phone,
+        deptName: row.department && !row.department.deleted ? row.department.name : null,
+        positionName: row.position && !row.position.deleted ? row.position.name : null,
+        hireDate: row.hireDate,
+        qualification: row.qualification,
+        status: row.status,
+        idCard: row.idCard,
+      }
+    }
+  }
+  return {
+    account: {
+      username: user.username,
+      displayName: user.displayName,
+      phone: user.phone,
+      email: user.email,
+      status: user.status,
+      roles: roleRows.filter((row) => !row.role.deleted).map((row) => row.role.name),
+      lastLoginAt: user.lastLoginAt,
+    },
+    employee,
+  }
+}
+
 export async function workbench() {
   const shift = await currentShift()
   const date = shift?.scheduleDate ?? todayText()

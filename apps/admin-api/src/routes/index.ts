@@ -553,6 +553,7 @@ guarded.post('/ae/events/:id/reopen', requirePermission('ae:event:reopen'), asyn
 guarded.get('/ae/stats', requirePermission('ae:analysis:view'), asyncHandler(async (_req, res) => ok(res, await ae.stats())))
 guarded.post('/ae/analyses', requirePermission('ae:analysis:view'), asyncHandler(async (req, res) => ok(res, await ae.saveAnalysis(req.body))))
 
+guarded.get('/staff/profile', asyncHandler(async (_req, res) => ok(res, await staff.profile())))
 guarded.get('/staff/workbench', asyncHandler(async (_req, res) => ok(res, await staff.workbench())))
 guarded.get('/staff/elders', asyncHandler(async (req, res) => ok(res, await staff.searchElders(typeof req.query.keyword === 'string' ? req.query.keyword : undefined))))
 guarded.get('/staff/elders/:id', asyncHandler(async (req, res) => ok(res, await staff.elderSummary(toId(req.params.id)))))

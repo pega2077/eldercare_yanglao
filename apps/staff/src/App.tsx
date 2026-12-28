@@ -1,7 +1,7 @@
 import { STAFF_ENTRIES } from '@yanglao/shared'
 import { Button, Layout, Result, Select, Spin } from 'antd'
 import type { ReactNode } from 'react'
-import { Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { safeNext, useAuth } from './auth'
 import { Beds } from './pages/Beds'
 import { Deliveries } from './pages/Deliveries'
@@ -11,6 +11,7 @@ import { Handovers } from './pages/Handovers'
 import { Leaves } from './pages/Leaves'
 import { Login } from './pages/Login'
 import { Med } from './pages/Med'
+import { Profile } from './pages/Profile'
 import { Reception } from './pages/Reception'
 import { Schedules } from './pages/Schedules'
 import { Tasks } from './pages/Tasks'
@@ -29,9 +30,17 @@ const pages: Record<string, () => ReactNode> = {
   '/events': Events,
 }
 
+function historyIndex(): number {
+  const state: unknown = window.history.state
+  if (state && typeof state === 'object' && 'idx' in state && typeof state.idx === 'number') return state.idx
+  return 0
+}
+
 function Shell() {
   const auth = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
+  const atHome = location.pathname === '/'
   const elderCodes = STAFF_ENTRIES.find((entry) => entry.path === '/elders')?.codes ?? []
   return (
     <Layout style={{ minHeight: '100vh', background: '#f5f5f5' }}>
@@ -45,11 +54,14 @@ function Shell() {
             auth.switchOrg(value).then(() => window.location.assign('/staff/')).catch((error: Error) => alert(error.message))
           }}
         />
-        <Button onClick={() => { auth.logout(); navigate('/login') }}>退出</Button>
+        {atHome ? null : (
+          <Button onClick={() => { if (historyIndex() > 0) navigate(-1); else navigate('/') }}>返回</Button>
+        )}
       </Layout.Header>
       <Layout.Content style={{ padding: 12, maxWidth: 720, width: '100%', margin: '0 auto' }}>
         <Routes>
           <Route path="/" element={<Workbench />} />
+          <Route path="/profile" element={<Profile />} />
           {STAFF_ENTRIES.map((entry) => {
             const Page = pages[entry.path]
             if (!Page) return null
